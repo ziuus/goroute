@@ -31,6 +31,7 @@ import (
 	"github.com/ziuus/goroute/pkg/providers/openai"
 	"github.com/ziuus/goroute/pkg/providers/responses"
 	"github.com/ziuus/goroute/pkg/providers/stdio"
+	"github.com/ziuus/goroute/pkg/providers/tasks"
 	"github.com/ziuus/goroute/pkg/providers/venice"
 	"github.com/ziuus/goroute/pkg/providers/webcookie"
 	"github.com/ziuus/goroute/pkg/providers/ws"
@@ -105,6 +106,23 @@ func newAPIKeyProvider(pCfg config.ProviderConfig) providers.Provider {
 			token = keys[0]
 		}
 		provider = ws.New(ws.Config{ID: pCfg.ID, Endpoint: baseURL, Token: token})
+	case "task", "zed", "poe":
+		var keys []string
+		for _, account := range pCfg.Accounts {
+			if account.APIKey != "" {
+				keys = append(keys, account.APIKey)
+			} else if account.AccessToken != "" {
+				keys = append(keys, account.AccessToken)
+			}
+		}
+		if pCfg.APIKey != "" {
+			keys = append(keys, pCfg.APIKey)
+		}
+		token := ""
+		if len(keys) > 0 {
+			token = keys[0]
+		}
+		provider = tasks.New(tasks.Config{ID: pCfg.ID, BaseURL: baseURL, Token: token})
 	case "stdio":
 		provider = stdio.New(stdio.Config{ID: pCfg.ID})
 	case "gitlab":

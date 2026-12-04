@@ -606,6 +606,26 @@ func (r *Router) Execute(ctx context.Context, req *providers.ChatRequest) (io.Re
 	combo, isCombo := r.combos[normReq.Model]
 	r.mu.RUnlock()
 
+	// An explicit "<provider>/<model>" selects that configured provider
+	// directly. Rows whose surface is an async task API or a local app-server
+	// have no catalog model list, so this is how they stay reachable.
+	if !isCombo {
+		if slash := strings.Index(model, "/"); slash > 0 {
+			prefix := model[:slash]
+			r.mu.RLock()
+			explicit := r.providers[prefix]
+			r.mu.RUnlock()
+			if explicit != nil {
+				combo = &Combo{
+					Name:     prefix,
+					Strategy: "failover",
+					Targets:  []Target{{ProviderID: prefix, Model: model[slash+1:]}},
+				}
+				isCombo = true
+			}
+		}
+	}
+
 	// 2. High-speed Rust Model & Family Resolver if not exact combo match
 	if !isCombo && !strings.Contains(normReq.Model, "/") {
 		r.mu.RLock()

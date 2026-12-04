@@ -47,6 +47,7 @@ import (
 	"github.com/ziuus/goroute/pkg/providers/openai"
 	"github.com/ziuus/goroute/pkg/providers/responses"
 	"github.com/ziuus/goroute/pkg/providers/stdio"
+	"github.com/ziuus/goroute/pkg/providers/tasks"
 	"github.com/ziuus/goroute/pkg/providers/venice"
 	"github.com/ziuus/goroute/pkg/providers/webcookie"
 	"github.com/ziuus/goroute/pkg/providers/ws"
@@ -4482,6 +4483,23 @@ func (s *Server) Reload() error {
 				token = keys[0]
 			}
 			s.router.RegisterProvider(ws.New(ws.Config{ID: pCfg.ID, Endpoint: endpoint, Token: token}))
+		case "task", "zed", "poe":
+			var keys []string
+			for _, a := range pCfg.Accounts {
+				if a.APIKey != "" {
+					keys = append(keys, a.APIKey)
+				} else if a.AccessToken != "" {
+					keys = append(keys, a.AccessToken)
+				}
+			}
+			if pCfg.APIKey != "" {
+				keys = append(keys, pCfg.APIKey)
+			}
+			token := ""
+			if len(keys) > 0 {
+				token = keys[0]
+			}
+			s.router.RegisterProvider(tasks.New(tasks.Config{ID: pCfg.ID, BaseURL: catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL), Token: token}))
 		case "stdio":
 			s.router.RegisterProvider(stdio.New(stdio.Config{ID: pCfg.ID}))
 		case "gitlab":

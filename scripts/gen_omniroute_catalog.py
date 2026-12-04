@@ -80,6 +80,14 @@ OPENAI_PROFILES = {
                              type="ws", format="ws"),
     "copilot-web": dict(base="wss://copilot.microsoft.com/c/api/chat?api-version=2", auth="cookie",
                         type="ws", format="ws"),
+    "amazon-q": dict(base="https://q.us-east-1.amazonaws.com", auth="bearer", type="kiro",
+                     format="kiro"),
+    "codex-cloud": dict(base="https://api.openai.com/v1", auth="bearer", type="task", format="task"),
+    "devin": dict(base="https://api.devin.ai/v1", auth="bearer", type="task", format="task"),
+    "jules": dict(base="https://jules.googleapis.com/v1alpha", auth="x-goog-api-key", type="task",
+                  format="task"),
+    "poe-web": dict(base="https://www.poe.com", auth="cookie", type="poe", format="poe"),
+    "zed": dict(base="https://cloud.zed.dev", auth="bearer", type="zed", format="zed"),
     "clarifai": dict(base="https://api.clarifai.com/v2/ext/openai/v1", auth="authorization-key"),
     "cliproxyapi": dict(base="http://127.0.0.1:8317/v1", auth="bearer"),
     "datarobot": dict(base="https://app.datarobot.com", kind="datarobot", auth="bearer"),
@@ -116,16 +124,10 @@ OPENAI_PROFILES = {
 UNSUPPORTED_REASONS = {
     "typesafe": "OmniRoute uses TypeSafe only for System One (Jev) combo evaluation; it is not a chat API, so there is no chat route to implement.",
     "adobe-firefly": "Adobe Firefly media generation runs on a web-session ARP/JWT handshake with blob upload and BKS polling, not an HTTP model API.",
-    "amazon-q": "AWS Builder ID / imported refresh-token OAuth plus Kiro's proprietary event-stream protocol.",
-    "codex-cloud": "OpenAI Codex cloud task API (asynchronous agent runs), not a chat completion endpoint.",
-    "devin": "Devin cloud-agent task API driven by its CLI, not a chat completion endpoint.",
     "devin-cli": "local Devin CLI OAuth session, not an HTTP model endpoint.",
     "devin-cli-agentic": "local Devin CLI agentic process, not an HTTP model endpoint.",
     "googleflow": "Google Flow media executor; OmniRoute itself ships it as a stub with no fixed wire surface.",
-    "jules": "Google Jules cloud-agent task API (asynchronous agent runs), not a chat completion endpoint.",
-    "poe-web": "Poe browser-session GraphQL interaction (/api/gql_POST), not an HTTP chat API.",
     "renderhour": "RenderHour account OAuth plus its media generation API, not a chat completion endpoint.",
-    "zed": "Zed hosted-agent OAuth session, not a chat completion endpoint.",
 }
 
 CATEGORY_BY_FAMILY = {

@@ -327,3 +327,29 @@ func TestWebSocketProviderServesChat(t *testing.T) {
 		t.Fatalf("status = %d body = %s", status, body)
 	}
 }
+
+// A task-API row is selectable through /v1/chat/completions: submit, poll the
+// terminal session, and stream the answer back to the client.
+func TestTaskProviderServesChat(t *testing.T) {
+	session := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer devin-key" {
+			t.Errorf("auth = %q", r.Header.Get("Authorization"))
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/sessions":
+			_, _ = w.Write([]byte(`{"id":"s-7"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/sessions/s-7":
+			_, _ = w.Write([]byte(`{"status":"completed","output":"task finished"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer session.Close()
+
+	ts := newReloadedServer(t, "providers:\n  - id: devin\n    type: task\n    base_url: "+session.URL+"/v1\n    api_key: devin-key\n")
+	// A task row has no catalog model list, so it is selected explicitly.
+	status, body := postJSON(t, ts.URL+"/v1/chat/completions", `{"model":"devin/any-model","messages":[{"role":"user","content":"do it"}]}`)
+	if status != http.StatusOK || !strings.Contains(body, "task finished") {
+		t.Fatalf("status = %d body = %s", status, body)
+	}
+}
