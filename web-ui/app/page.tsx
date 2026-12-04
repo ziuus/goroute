@@ -206,6 +206,7 @@ export default function GoRouteDashboard() {
   const [studioSearch, setStudioSearch] = useState('');
   const [accountLatencies, setAccountLatencies] = useState<Record<string, number | null>>({});
   const [testingAllAccounts, setTestingAllAccounts] = useState(false);
+  const [syncingModelsFor, setSyncingModelsFor] = useState<string | null>(null);
   const [privacyMasks, setPrivacyMasks] = useState<Record<string, boolean>>({});
   const [selectedAccounts, setSelectedAccounts] = useState<Record<string, boolean>>({});
   const [reorderMode, setReorderMode] = useState(false);
@@ -728,6 +729,39 @@ wire_api = "responses"`;
       showToast(`Test all failed: ${e.message}`);
     } finally {
       setTestingAllAccounts(false);
+    }
+  };
+
+  const getProviderModels = (providerId: string): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const c of catalog) {
+      if (c?.provider === providerId && c?.model && !seen.has(c.model)) {
+        seen.add(c.model);
+        out.push(c.model);
+      }
+    }
+    return out;
+  };
+
+  const handleSyncModels = async (providerId: string) => {
+    setSyncingModelsFor(providerId);
+    try {
+      const res = await fetch(`/api/providers/${encodeURIComponent(providerId)}/sync-models`, {
+        method: 'POST',
+      }).then(r => r.json());
+      if (res.status === 'ok') {
+        const pruned = res.pruned_count ?? 0;
+        const baseMsg = res.message || `Loaded ${res.count ?? 0} models for ${providerId}`;
+        showToast(pruned > 0 ? `${baseMsg} (pruned ${pruned} stale)` : baseMsg);
+        await fetchAllData();
+      } else {
+        showToast(res.error || `Failed to load models for ${providerId}`);
+      }
+    } catch (e: any) {
+      showToast(`Load models failed: ${e.message}`);
+    } finally {
+      setSyncingModelsFor(null);
     }
   };
 
@@ -2297,6 +2331,7 @@ wire_api = "responses"`;
                               })
                             });
                             if (res.ok) {
+                              await fetch(`/api/providers/${encodeURIComponent(addProvId)}/sync-models`, { method: 'POST' }).catch(() => {});
                               showToast('Provider ' + addProvId + ' saved successfully!');
                               await fetchAllData();
                               setActiveTab('providers');
@@ -2382,6 +2417,7 @@ wire_api = "responses"`;
                             })
                           });
                           if (res.ok) {
+                            await fetch(`/api/providers/${encodeURIComponent(addProvId)}/sync-models`, { method: 'POST' }).catch(() => {});
                             showToast('Provider ' + addProvId + ' activated!');
                             await fetchAllData();
                             setActiveTab('providers');
@@ -2532,6 +2568,51 @@ wire_api = "responses"`;
                     </div>
                   </div>
 
+                  {/* Card 1.5: Synced Models */}
+                  {(() => {
+                    const studioModels = getProviderModels(studioProv.id);
+                    return (
+                      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800/90 dark:bg-[#12131A]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                              Synced Models ({studioModels.length})
+                            </h3>
+                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                              Models discovered from upstream and cached for routing &amp; CLI setup.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={syncingModelsFor === studioProv.id}
+                            onClick={() => handleSyncModels(studioProv.id)}
+                            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-3.5 w-3.5 ${syncingModelsFor === studioProv.id ? 'animate-spin text-rose-500' : 'text-slate-400'}`} />
+                            <span>{syncingModelsFor === studioProv.id ? 'Loading...' : 'Load Models'}</span>
+                          </button>
+                        </div>
+
+                        {studioModels.length > 0 ? (
+                          <div className="mt-3 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+                            {studioModels.map(m => (
+                              <span
+                                key={m}
+                                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                              >
+                                {m}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                            No models loaded yet — click Load Models to fetch from upstream.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Card 2: Connections Section */}
                   <div className="space-y-4">
                     {/* Toolbar */}
@@ -2552,6 +2633,16 @@ wire_api = "responses"`;
                         >
                           <Shuffle className="h-3.5 w-3.5 text-slate-400" />
                           <span>Distribute Proxies</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={syncingModelsFor === studioProv.id}
+                          onClick={() => handleSyncModels(studioProv.id)}
+                          className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${syncingModelsFor === studioProv.id ? 'animate-spin text-rose-500' : 'text-slate-400'}`} />
+                          <span>{syncingModelsFor === studioProv.id ? 'Loading...' : 'Load Models'}</span>
                         </button>
 
                         <button
@@ -2974,11 +3065,31 @@ wire_api = "responses"`;
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                             {accCount} Connection{accCount !== 1 ? 's' : ''}
                           </span>
+                          {(() => {
+                            const provModelCount = getProviderModels(p.id).length;
+                            return provModelCount > 0 ? (
+                              <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                {provModelCount} Models
+                              </span>
+                            ) : null;
+                          })()}
+                        </div>
+
+                          <button
+                            type="button"
+                            disabled={syncingModelsFor === p.id}
+                            onClick={() => handleSyncModels(p.id)}
+                            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:border-rose-500 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-rose-400 disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${syncingModelsFor === p.id ? 'animate-spin text-rose-500' : 'text-slate-400'}`} />
+                            <span>{syncingModelsFor === p.id ? 'Loading...' : 'Load Models'}</span>
+                          </button>
 
                           <button
                             type="button"
@@ -4116,6 +4227,7 @@ wire_api = "responses"`;
                       })
                     });
                     if (res.ok) {
+                      await fetch(`/api/providers/${encodeURIComponent(addProvId)}/sync-models`, { method: 'POST' }).catch(() => {});
                       showToast(`Provider ${addProvId} connected!`);
                       setShowAddModal(false);
                       fetchAllData();

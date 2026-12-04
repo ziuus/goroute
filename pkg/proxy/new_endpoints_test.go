@@ -172,3 +172,41 @@ func TestNewEndpoints(t *testing.T) {
 		t.Errorf("chaos run POST failed: %d", w.Code)
 	}
 }
+
+func TestSyncModelsEndpointAndScheduler(t *testing.T) {
+	r := router.NewRouter()
+	r.RegisterProvider(&dummyProvider{id: "test-sync-prov"})
+	limiter := quota.NewLimiter()
+	srv := NewServer(r, limiter, false)
+	handler := srv.Handler()
+
+	// Unknown provider returns 404
+	req := httptest.NewRequest(http.MethodPost, "/api/providers/missing-prov/sync-models", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown provider, got %d", w.Code)
+	}
+
+	// Registered provider syncs models cleanly
+	req = httptest.NewRequest(http.MethodPost, "/api/providers/test-sync-prov/sync-models", nil)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for sync-models, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid json response: %v", err)
+	}
+	if resp["status"] != "ok" {
+		t.Fatalf("expected status ok, got %v", resp["status"])
+	}
+	if count, ok := resp["count"].(float64); !ok || count < 1 {
+		t.Fatalf("expected at least 1 synced model, got %v", resp["count"])
+	}
+	if _, ok := resp["pruned_count"]; !ok {
+		t.Fatalf("expected pruned_count field in sync-models response")
+	}
+}
