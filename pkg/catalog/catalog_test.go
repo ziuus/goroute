@@ -376,6 +376,34 @@ func TestOpenAICompatibleGatewayRowsAreExecutable(t *testing.T) {
 	}
 }
 
+// OAuth rows that OmniRoute executes on an ordinary HTTP wire are executable
+// here too: Kimi Code on Anthropic Messages, GitLab Duo on the Code Suggestions
+// endpoint, and the v0 web session on its cookie-authenticated chat POST.
+func TestOAuthAndWebRowsExecuteOnDeclaredWires(t *testing.T) {
+	cases := []struct{ id, typ, base, auth string }{
+		{"kimi-coding", "anthropic", "https://api.kimi.com/coding/v1/messages?beta=true", "x-api-key"},
+		{"gitlab-duo", "gitlab", "https://gitlab.com/api/v4/code_suggestions", "bearer"},
+		{"v0-vercel-web", "web-cookie", "https://v0.dev/api/chat", "cookie"},
+		{"venice-web", "venice", "https://outerface.venice.ai/api/inference/chat", "cookie"},
+	}
+	for _, want := range cases {
+		e := FindEntry(want.id)
+		if e == nil {
+			t.Errorf("%s missing from catalog", want.id)
+			continue
+		}
+		if !e.Compatible || !e.Supported() {
+			t.Errorf("%s must be executable, got compatible=%v supported=%v", want.id, e.Compatible, e.Supported())
+		}
+		if e.UnsupportedReason != "" {
+			t.Errorf("%s still carries an unsupported reason: %q", want.id, e.UnsupportedReason)
+		}
+		if e.Type != want.typ || e.BaseURL != want.base || e.AuthHeader != want.auth {
+			t.Errorf("%s wire = %s %q %q, want %s %q %q", want.id, e.Type, e.BaseURL, e.AuthHeader, want.typ, want.base, want.auth)
+		}
+	}
+}
+
 // Bedrock is a native adapter now: Converse over SigV4 (or a Bedrock API key),
 // not an OpenAI-compatible endpoint and not a rejection.
 func TestBedrockChatRowIsExecutable(t *testing.T) {
@@ -409,8 +437,8 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 	if entries != 416 {
 		t.Errorf("OmniRoute registry has %d rows, want 416", entries)
 	}
-	if executable < 391 {
-		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 391", executable, entries)
+	if executable < 395 {
+		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 395", executable, entries)
 	}
 	for _, id := range []string{"typesafe", "auto"} {
 		e := FindEntry(id)

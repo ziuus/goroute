@@ -12,6 +12,42 @@ import (
 	"github.com/ziuus/goroute/pkg/providers"
 )
 
+// An Anthropic-compatible gateway with a full endpoint (Kimi Code's
+// .../v1/messages?beta=true) and a declared x-api-key scheme must keep the path
+// and query intact and send only that header.
+func TestFullEndpointKeepsQueryAndSingleAuthHeader(t *testing.T) {
+	var gotPath, gotQuery, gotKey, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		gotKey = r.Header.Get("x-api-key")
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"msg_1","model":"k3","stop_reason":"end_turn","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}`))
+	}))
+	defer srv.Close()
+
+	p := NewProviderWithAuth("kimi-coding", srv.URL+"/v1/messages?beta=true", []string{"kmc-token"}, nil, "x-api-key")
+	body, _, status, err := p.ChatCompletion(context.Background(), &providers.ChatRequest{
+		Model:    "k3",
+		Messages: []providers.ChatMessage{{Role: "user", Content: "hi"}},
+	})
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("err=%v status=%d", err, status)
+	}
+	body.Close()
+	if gotPath != "/v1/messages" || gotQuery != "beta=true" {
+		t.Errorf("endpoint = %q?%q, want the registry's full path and query", gotPath, gotQuery)
+	}
+	if gotKey != "kmc-token" {
+		t.Errorf("x-api-key = %q", gotKey)
+	}
+	if gotAuth != "" {
+		t.Errorf("x-api-key provider must not also send Authorization, got %q", gotAuth)
+	}
+}
+
 func TestChatCompletionTranslatesRequestAndResponse(t *testing.T) {
 	var gotPath, gotKey, gotVersion string
 	var gotBody map[string]interface{}

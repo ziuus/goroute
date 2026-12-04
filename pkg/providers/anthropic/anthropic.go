@@ -29,12 +29,24 @@ type Provider struct {
 	strategy    string
 	counter     uint64
 	headers     map[string]string
+	authHeader  string
 	client      *http.Client
 	mu          sync.RWMutex
 }
 
+// NewProvider builds an adapter for the Anthropic Messages API. It sends the
+// key as both x-api-key and a bearer token, which covers the native API and the
+// gateways that accept only one of the two.
 func NewProvider(id, baseURL string, apiKeys []string, headers map[string]string) *Provider {
-	baseURL = strings.TrimSuffix(baseURL, "/")
+	return NewProviderWithAuth(id, baseURL, apiKeys, headers, "")
+}
+
+// NewProviderWithAuth lets a registry row declare the single header its
+// Anthropic-compatible gateway authenticates with (x-api-key for Kimi Code,
+// Bearer for gateways that reject x-api-key). An empty authHeader keeps the
+// dual-header default.
+func NewProviderWithAuth(id, baseURL string, apiKeys []string, headers map[string]string, authHeader string) *Provider {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if headers == nil {
 		headers = make(map[string]string)
 	}
@@ -44,6 +56,7 @@ func NewProvider(id, baseURL string, apiKeys []string, headers map[string]string
 		apiKeys:     apiKeys,
 		accountKeys: make(map[string]string),
 		headers:     headers,
+		authHeader:  strings.ToLower(strings.TrimSpace(authHeader)),
 		client: &http.Client{
 			Transport: &http.Transport{
 				ResponseHeaderTimeout: 300 * time.Second,
@@ -87,9 +100,16 @@ func (p *Provider) setHeaders(req *http.Request, key string) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("anthropic-version", anthropicVersion)
 	if key != "" {
-		req.Header.Set("x-api-key", key)
-		// Some Anthropic-compatible gateways only accept bearer auth.
-		req.Header.Set("Authorization", "Bearer "+key)
+		switch p.authHeader {
+		case "x-api-key", "api-key":
+			req.Header.Set("x-api-key", key)
+		case "bearer", "authorization":
+			req.Header.Set("Authorization", "Bearer "+key)
+		default:
+			req.Header.Set("x-api-key", key)
+			// Some Anthropic-compatible gateways only accept bearer auth.
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 	}
 	for k, v := range p.headers {
 		req.Header.Set(k, v)
@@ -407,7 +427,7 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *providers.ChatReques
 	}
 
 	key := p.nextKey()
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/messages", bytes.NewReader(payload))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.messagesURL(), bytes.NewReader(payload))
 	if err != nil {
 		return nil, false, 0, fmt.Errorf("create anthropic request: %w", err)
 	}
@@ -554,9 +574,33 @@ func translateStream(body io.ReadCloser, pw *io.PipeWriter, model string) {
 	_, _ = io.WriteString(pw, "data: [DONE]\n\n")
 }
 
+// messagesURL returns the Messages endpoint. A registry base may be a plain API
+// root (https://api.anthropic.com/v1) or the full endpoint with its own query
+// (Kimi Code's .../v1/messages?beta=true); both are used verbatim here.
+func (p *Provider) messagesURL() string {
+	path := p.baseURL
+	if index := strings.Index(path, "?"); index >= 0 {
+		return path
+	}
+	if strings.HasSuffix(path, "/messages") {
+		return path
+	}
+	return path + "/messages"
+}
+
+// modelsRoot strips the Messages endpoint and query so discovery stays on the
+// API root.
+func (p *Provider) modelsRoot() string {
+	path := p.baseURL
+	if index := strings.Index(path, "?"); index >= 0 {
+		path = path[:index]
+	}
+	return strings.TrimSuffix(path, "/messages")
+}
+
 // Models returns the models Anthropic exposes to this key.
 func (p *Provider) Models(ctx context.Context) ([]providers.ModelInfo, error) {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/models?limit=1000", nil)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, p.modelsRoot()+"/models?limit=1000", nil)
 	if err != nil {
 		return nil, err
 	}

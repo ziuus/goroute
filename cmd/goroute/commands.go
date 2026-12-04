@@ -30,6 +30,7 @@ import (
 	"github.com/ziuus/goroute/pkg/providers/mistral"
 	"github.com/ziuus/goroute/pkg/providers/openai"
 	"github.com/ziuus/goroute/pkg/providers/responses"
+	"github.com/ziuus/goroute/pkg/providers/venice"
 	"github.com/ziuus/goroute/pkg/providers/webcookie"
 	"github.com/ziuus/goroute/pkg/proxy"
 	"github.com/ziuus/goroute/pkg/quota"
@@ -92,6 +93,8 @@ func newAPIKeyProvider(pCfg config.ProviderConfig) providers.Provider {
 		provider = gitlab.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers)
 	case "bedrock":
 		provider = bedrock.NewProvider(pCfg.ID, pCfg.BaseURL, keys, pCfg.Headers)
+	case "venice":
+		provider = venice.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers)
 	case "openai-responses":
 		provider = responses.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader)
 	case "web-cookie":
@@ -100,7 +103,7 @@ func newAPIKeyProvider(pCfg config.ProviderConfig) providers.Provider {
 		if baseURL == "" {
 			baseURL = "https://api.anthropic.com/v1"
 		}
-		provider = anthropic.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers)
+		provider = anthropic.NewProviderWithAuth(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader)
 	default:
 		provider = openai.NewProviderWithKind(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader, apiKind)
 	}

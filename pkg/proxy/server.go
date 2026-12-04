@@ -46,6 +46,7 @@ import (
 	"github.com/ziuus/goroute/pkg/providers/mistral"
 	"github.com/ziuus/goroute/pkg/providers/openai"
 	"github.com/ziuus/goroute/pkg/providers/responses"
+	"github.com/ziuus/goroute/pkg/providers/venice"
 	"github.com/ziuus/goroute/pkg/providers/webcookie"
 	"github.com/ziuus/goroute/pkg/quota"
 	"github.com/ziuus/goroute/pkg/resilience"
@@ -4465,6 +4466,19 @@ func (s *Server) Reload() error {
 				baseURL = "https://gitlab.com/api/v4/code_suggestions"
 			}
 			s.router.RegisterProvider(gitlab.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers))
+		case "venice":
+			var keys []string
+			for _, a := range pCfg.Accounts {
+				if a.APIKey != "" {
+					keys = append(keys, a.APIKey)
+				} else if a.AccessToken != "" {
+					keys = append(keys, a.AccessToken)
+				}
+			}
+			if pCfg.APIKey != "" {
+				keys = append(keys, pCfg.APIKey)
+			}
+			s.router.RegisterProvider(venice.NewProvider(pCfg.ID, catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL), keys, pCfg.Headers))
 		case "bedrock":
 			var keys []string
 			for _, a := range pCfg.Accounts {
@@ -4486,6 +4500,8 @@ func (s *Server) Reload() error {
 			for _, a := range pCfg.Accounts {
 				if a.APIKey != "" {
 					keys = append(keys, a.APIKey)
+				} else if a.AccessToken != "" {
+					keys = append(keys, a.AccessToken)
 				}
 			}
 			if pCfg.APIKey != "" {
@@ -4495,7 +4511,11 @@ func (s *Server) Reload() error {
 			if baseURL == "" {
 				baseURL = "https://api.anthropic.com/v1"
 			}
-			prov := anthropic.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers)
+			authHeader := ""
+			if entry := catalog.FindEntry(pCfg.ID); entry != nil {
+				authHeader = entry.AuthHeader
+			}
+			prov := anthropic.NewProviderWithAuth(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader)
 			if pCfg.Strategy != "" {
 				prov.SetStrategy(pCfg.Strategy)
 			}

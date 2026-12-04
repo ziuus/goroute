@@ -1188,4 +1188,3 @@ func setupOpenClaw(home string, opts AgentSetupOptions) error {
 	fmt.Printf("    └─ Upstream Provider: %s\n", primary.ProviderName)
 	return nil
 }
-

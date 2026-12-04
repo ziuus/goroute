@@ -128,6 +128,59 @@ func TestConfiguredWatsonxProviderNormalizesGatewayPath(t *testing.T) {
 	}
 }
 
+// Kimi Code is an Anthropic-format gateway: the catalog's full endpoint is used
+// as-is and the OAuth token goes out only as x-api-key.
+func TestKimiCodingRoutesThroughAnthropicWire(t *testing.T) {
+	var gotPath, gotKey, gotAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		gotKey = r.Header.Get("x-api-key")
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = w.Write([]byte(`{"id":"msg_1","model":"k3","stop_reason":"end_turn","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}`))
+	}))
+	defer upstream.Close()
+	overrideRegistryEndpoint(t, "kimi-coding", "chat", upstream.URL)
+
+	ts := newReloadedServer(t, "providers:\n  - id: kimi-coding\n    type: anthropic\n    api_key: kmc-token\n")
+	status, body := postJSON(t, ts.URL+"/api/providers/kimi-coding/test-model", `{"model":"k3"}`)
+	if status != http.StatusOK {
+		t.Fatalf("test-model status = %d body = %s", status, body)
+	}
+	if gotPath != "/messages" {
+		t.Errorf("kimi-coding path = %q, want /messages", gotPath)
+	}
+	if gotKey != "kmc-token" || gotAuth != "" {
+		t.Errorf("kimi-coding auth: x-api-key=%q Authorization=%q", gotKey, gotAuth)
+	}
+}
+
+// The v0 web row is a cookie-authenticated chat POST, so it routes through the
+// browser-session adapter at the endpoint the catalog declares.
+func TestV0WebRoutesThroughCookieAdapter(t *testing.T) {
+	var gotPath, gotCookie string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotCookie = r.Header.Get("Cookie")
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer upstream.Close()
+	overrideRegistryEndpoint(t, "v0-vercel-web", "chat", upstream.URL+"/api/chat")
+
+	ts := newReloadedServer(t, "providers:\n  - id: v0-vercel-web\n    type: web-cookie\n    api_key: 'sess=abc'\n")
+	status, body := postJSON(t, ts.URL+"/api/providers/v0-vercel-web/test-model", `{"model":"v0-default"}`)
+	if status != http.StatusOK {
+		t.Fatalf("test-model status = %d body = %s", status, body)
+	}
+	if gotPath != "/api/chat" {
+		t.Errorf("v0 path = %q", gotPath)
+	}
+	if gotCookie != "sess=abc" {
+		t.Errorf("v0 cookie = %q", gotCookie)
+	}
+}
+
 // A configured bedrock row routes through the Converse adapter: the regional
 // /model/<id>/converse path with the Bedrock API key as a bearer credential.
 func TestBedrockProviderUsesConverseAdapter(t *testing.T) {

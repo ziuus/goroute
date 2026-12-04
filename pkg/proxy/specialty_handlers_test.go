@@ -43,6 +43,10 @@ func overrideRegistryEndpoint(t *testing.T, id, family, endpoint string) {
 			original := entry.ModerationBaseURL
 			entry.ModerationBaseURL = endpoint
 			t.Cleanup(func() { catalog.OmniRouteRegistry[index].ModerationBaseURL = original })
+		case "chat":
+			original := entry.BaseURL
+			entry.BaseURL = endpoint
+			t.Cleanup(func() { catalog.OmniRouteRegistry[index].BaseURL = original })
 		default:
 			t.Fatalf("unknown family %q", family)
 		}
