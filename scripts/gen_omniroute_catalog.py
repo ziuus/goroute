@@ -93,6 +93,10 @@ OPENAI_PROFILES = {
     "devin-cli": dict(base="devin://acp/stdio", auth="none", type="stdio", format="stdio"),
     "devin-cli-agentic": dict(base="devin://acp/stdio", auth="none", type="stdio", format="stdio"),
     "renderhour": dict(base="https://renderhour.com", auth="bearer", type="task", format="task"),
+    # Decisions-only provider: OmniRoute dispatches it from POST /v1/systemone
+    # (native api.typesafe.ai wire), never from a chat executor.
+    "typesafe": dict(base="https://api.typesafe.ai", auth="bearer", type="systemone",
+                     format="systemone"),
     "clarifai": dict(base="https://api.clarifai.com/v2/ext/openai/v1", auth="authorization-key"),
     "cliproxyapi": dict(base="http://127.0.0.1:8317/v1", auth="bearer"),
     "datarobot": dict(base="https://app.datarobot.com", kind="datarobot", auth="bearer"),
@@ -127,8 +131,16 @@ OPENAI_PROFILES = {
 
 # Rows OmniRoute never executes; the reason states the observable behaviour.
 UNSUPPORTED_REASONS = {
-    "typesafe": "OmniRoute uses TypeSafe only for System One (Jev) combo evaluation; it is not a chat API, so there is no chat route to implement.",
-    "googleflow": "Google Flow media executor; OmniRoute itself ships it as a stub with no fixed wire surface.",
+    # #10285: OmniRoute probed the wire and disabled the executor — the
+    # documented submit/poll paths 404, the real endpoint rejects the stored
+    # Cloud Code OAuth bearer (401), and only a headed-browser reCAPTCHA
+    # session can call the mutation endpoint. That browser-session transport is
+    # the structural barrier; the media helpers exist but cannot run headlessly.
+    "googleflow": (
+        "Google Flow video generation needs a headed-browser reCAPTCHA session: the only working "
+        "endpoint rejects stored OAuth bearers (401 UNAUTHENTICATED) and the documented "
+        "submit/poll paths 404, so no server-side credential transport can call it."
+    ),
 }
 
 CATEGORY_BY_FAMILY = {
@@ -843,7 +855,7 @@ def main():
     # transport rather than an unsupported gateway.
     for row in rows:
         profile = OPENAI_PROFILES.get(row["id"])
-        if profile and profile.get("type") in ("stdio", "ws", "fetch"):
+        if profile and profile.get("type") in ("stdio", "ws", "fetch", "systemone"):
             row["type"] = profile["type"]
             row["base"] = profile.get("base") or row["base"]
             row["auth_header"] = profile.get("auth", row["auth_header"])

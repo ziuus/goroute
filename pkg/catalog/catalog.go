@@ -85,6 +85,7 @@ var nativeTypes = map[string]bool{
 	"moderation": true, "music": true, "ocr": true, "upscale": true,
 	"gitlab": true, "bedrock": true, "venice": true, "auto": true, "fetch": true,
 	"ws": true, "stdio": true, "task": true, "zed": true, "poe": true,
+	"systemone": true,
 }
 
 // Supported reports whether GoRoute has an executor for this provider entry.

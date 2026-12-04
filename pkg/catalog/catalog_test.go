@@ -33,7 +33,7 @@ func TestAllEntriesAreUniqueAndWellFormed(t *testing.T) {
 		native := e.Type == "antigravity" || e.Type == "kiro" || e.Type == "codex" ||
 			e.Type == "copilot" || e.Type == "cursor" || e.Type == "bedrock" || e.Type == "auto" ||
 			e.Type == "ws" || e.Type == "stdio" || e.Type == "fetch" ||
-			e.Type == "task" || e.Type == "zed" || e.Type == "poe"
+			e.Type == "task" || e.Type == "zed" || e.Type == "poe" || e.Type == "systemone"
 		// A row can be compatible through a media family even when its chat
 		// entry has no usable HTTP endpoint (vertex) or its OCR resource
 		// endpoint is supplied by the caller (Azure DI, Vertex DeepSeek OCR).
@@ -439,18 +439,42 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 	if entries != 416 {
 		t.Errorf("OmniRoute registry has %d rows, want 416", entries)
 	}
-	if executable < 414 {
-		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 414", executable, entries)
+	if executable < 415 {
+		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 415", executable, entries)
 	}
-	for _, id := range []string{"typesafe"} {
-		e := FindEntry(id)
-		if e == nil || e.Compatible {
-			t.Errorf("%s should stay non-executable", id)
+
+	// TypeSafe is decisions-only, but it is executable: /v1/systemone forwards
+	// its native wire, exactly as OmniRoute's decisions route does.
+	if e := FindEntry("typesafe"); e == nil || !e.Compatible || !e.Supported() {
+		t.Errorf("typesafe must execute through /v1/systemone, got %+v", e)
+	} else {
+		if e.Type != "systemone" || e.BaseURL != "https://api.typesafe.ai" || e.AuthHeader != "bearer" {
+			t.Errorf("typesafe wire = type %q base %q auth %q", e.Type, e.BaseURL, e.AuthHeader)
+		}
+		if e.UnsupportedReason != "" {
+			t.Errorf("typesafe still carries a reason: %q", e.UnsupportedReason)
+		}
+	}
+
+	// One rejection remains: Google Flow needs a headed-browser reCAPTCHA
+	// session (OmniRoute probed the wire and disabled the executor, #10285),
+	// which is a transport barrier rather than an unfinished port.
+	var rejected []string
+	for _, e := range OmniRouteRegistry {
+		if e.Compatible {
 			continue
 		}
-		if e.UnsupportedReason == "" {
-			t.Errorf("%s must carry a precise unsupported reason", id)
+		rejected = append(rejected, e.ID)
+		if e.ID == "googleflow" {
+			if !strings.Contains(strings.ToLower(e.UnsupportedReason), "browser") {
+				t.Errorf("googleflow reason must name the browser-session barrier, got %q", e.UnsupportedReason)
+			}
+			continue
 		}
+		t.Errorf("unexpected rejection %q: %s", e.ID, e.UnsupportedReason)
+	}
+	if len(rejected) != 1 {
+		t.Errorf("remaining rejections = %v, want only googleflow", rejected)
 	}
 	// Every remaining rejection must name the actual transport barrier.
 	for _, e := range OmniRouteRegistry {

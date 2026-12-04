@@ -366,6 +366,9 @@ func (s *Server) setupRoutes() {
 	// Web Fetch & Search subsystem
 	s.registerWebSearchRoutes()
 
+	// System One typed decisions (TypeSafe, OpenRouter alpha)
+	s.registerSystemOneRoutes()
+
 	// Agent-to-Agent (A2A) protocol
 	s.registerA2ARoutes()
 
@@ -4573,9 +4576,10 @@ func (s *Server) Reload() error {
 				prov.SetStrategy(pCfg.Strategy)
 			}
 			s.router.RegisterProvider(prov)
-		case "search", "audio", "image", "video", "embedding", "rerank", "moderation":
-			// Configured web-search / audio / media / specialty providers are
-			// consumed by their dedicated endpoints, not the chat router.
+		case "search", "audio", "image", "video", "embedding", "rerank", "moderation", "systemone":
+			// Configured web-search / audio / media / specialty / decisions
+			// providers are consumed by their dedicated endpoints, not the chat
+			// router.
 			continue
 		default:
 			// Unknown types are not silently registered. Report exactly what is
