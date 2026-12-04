@@ -180,3 +180,49 @@ func (s *RadarStore) InsertOrUpdateModels(provider string, models []string) (int
 	return count, nil
 }
 
+// PruneRemovedModels deletes radar_catalog entries for provider that are no longer in activeModels.
+// If activeModels is empty, it leaves existing rows intact to guard against transient empty responses.
+func (s *RadarStore) PruneRemovedModels(provider string, activeModels []string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.db == nil || s.db.db == nil {
+		return 0, fmt.Errorf("database not initialized")
+	}
+
+	activeSet := make(map[string]struct{}, len(activeModels))
+	for _, m := range activeModels {
+		if trimmed := strings.TrimSpace(m); trimmed != "" {
+			activeSet[trimmed] = struct{}{}
+		}
+	}
+	if len(activeSet) == 0 {
+		return 0, nil
+	}
+
+	rows, err := s.db.db.Query(`SELECT id, model FROM radar_catalog WHERE provider = ?`, provider)
+	if err != nil {
+		return 0, err
+	}
+	var toDelete []string
+	for rows.Next() {
+		var id, model string
+		if err := rows.Scan(&id, &model); err == nil {
+			if _, ok := activeSet[model]; !ok {
+				toDelete = append(toDelete, id)
+			}
+		}
+	}
+	rows.Close()
+
+	pruned := 0
+	for _, id := range toDelete {
+		if res, err := s.db.db.Exec(`DELETE FROM radar_catalog WHERE id = ?`, id); err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				pruned += int(n)
+			}
+		}
+	}
+	return pruned, nil
+}
+

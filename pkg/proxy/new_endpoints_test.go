@@ -206,4 +206,7 @@ func TestSyncModelsEndpointAndScheduler(t *testing.T) {
 	if count, ok := resp["count"].(float64); !ok || count < 1 {
 		t.Fatalf("expected at least 1 synced model, got %v", resp["count"])
 	}
+	if _, ok := resp["pruned_count"]; !ok {
+		t.Fatalf("expected pruned_count field in sync-models response")
+	}
 }

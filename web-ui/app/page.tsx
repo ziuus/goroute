@@ -739,7 +739,9 @@ wire_api = "responses"`;
         method: 'POST',
       }).then(r => r.json());
       if (res.status === 'ok') {
-        showToast(res.message || `Loaded ${res.count ?? 0} models for ${providerId}`);
+        const pruned = res.pruned_count ?? 0;
+        const baseMsg = res.message || `Loaded ${res.count ?? 0} models for ${providerId}`;
+        showToast(pruned > 0 ? `${baseMsg} (pruned ${pruned} stale)` : baseMsg);
         await fetchAllData();
       } else {
         showToast(res.error || `Failed to load models for ${providerId}`);
@@ -2553,6 +2555,57 @@ wire_api = "responses"`;
                       </div>
                     </div>
                   </div>
+
+                  {/* Card 1.5: Synced Models */}
+                  {(() => {
+                    const studioModels = Array.from(
+                      new Set(
+                        catalog
+                          .filter(c => c?.provider === studioProv.id && c?.model)
+                          .map(c => c.model as string)
+                      )
+                    );
+                    return (
+                      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800/90 dark:bg-[#12131A]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                              Synced Models ({studioModels.length})
+                            </h3>
+                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                              Models discovered from upstream and cached for routing &amp; CLI setup.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={syncingModelsFor === studioProv.id}
+                            onClick={() => handleSyncModels(studioProv.id)}
+                            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-3.5 w-3.5 ${syncingModelsFor === studioProv.id ? 'animate-spin text-rose-500' : 'text-slate-400'}`} />
+                            <span>{syncingModelsFor === studioProv.id ? 'Loading...' : 'Load Models'}</span>
+                          </button>
+                        </div>
+
+                        {studioModels.length > 0 ? (
+                          <div className="mt-3 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+                            {studioModels.map(m => (
+                              <span
+                                key={m}
+                                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                              >
+                                {m}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                            No models loaded yet — click Load Models to fetch from upstream.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Card 2: Connections Section */}
                   <div className="space-y-4">

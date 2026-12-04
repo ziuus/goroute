@@ -2342,7 +2342,7 @@ func (s *Server) handleAddProvider(w http.ResponseWriter, r *http.Request) {
 	go func(providerID string) {
 		syncCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, _, _ = s.SyncProviderModels(syncCtx, providerID)
+		_, _, _, _ = s.SyncProviderModels(syncCtx, providerID)
 	}(req.ID)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -3646,16 +3646,16 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{"status": "ok", "models": models})
 }
 
-// SyncProviderModels fetches models from the active provider in the router and persists them to RadarStore.
-func (s *Server) SyncProviderModels(ctx context.Context, id string) ([]string, int, error) {
+// SyncProviderModels fetches models from the active provider in the router, persists them to RadarStore, and prunes stale entries.
+func (s *Server) SyncProviderModels(ctx context.Context, id string) ([]string, int, int, error) {
 	p, ok := s.router.GetProvider(id)
 	if !ok {
-		return nil, 0, fmt.Errorf("provider %q not found in active router", id)
+		return nil, 0, 0, fmt.Errorf("provider %q not found in active router", id)
 	}
 
 	models, err := p.Models(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 
 	modelNames := make([]string, 0, len(models))
@@ -3667,7 +3667,8 @@ func (s *Server) SyncProviderModels(ctx context.Context, id string) ([]string, i
 
 	radarStore := storage.GetRadarStore()
 	savedCount, _ := radarStore.InsertOrUpdateModels(id, modelNames)
-	return modelNames, savedCount, nil
+	prunedCount, _ := radarStore.PruneRemovedModels(id, modelNames)
+	return modelNames, savedCount, prunedCount, nil
 }
 
 // SyncAllProviderModels refreshes models for every registered provider in the router.
@@ -3677,7 +3678,7 @@ func (s *Server) SyncAllProviderModels(ctx context.Context) {
 			return
 		}
 		syncCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		_, _, _ = s.SyncProviderModels(syncCtx, p.ID())
+		_, _, _, _ = s.SyncProviderModels(syncCtx, p.ID())
 		cancel()
 	}
 }
@@ -3721,7 +3722,7 @@ func (s *Server) handleSyncModels(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	modelNames, savedCount, err := s.SyncProviderModels(ctx, id)
+	modelNames, savedCount, prunedCount, err := s.SyncProviderModels(ctx, id)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -3733,13 +3734,14 @@ func (s *Server) handleSyncModels(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":      "ok",
-		"provider":    id,
-		"count":       len(modelNames),
-		"saved_count": savedCount,
-		"models":      modelNames,
-		"synced_at":   time.Now().UTC().Format(time.RFC3339),
-		"message":     fmt.Sprintf("Successfully synced %d models for %s", len(modelNames), id),
+		"status":       "ok",
+		"provider":     id,
+		"count":        len(modelNames),
+		"saved_count":  savedCount,
+		"pruned_count": prunedCount,
+		"models":       modelNames,
+		"synced_at":    time.Now().UTC().Format(time.RFC3339),
+		"message":      fmt.Sprintf("Successfully synced %d models for %s", len(modelNames), id),
 	})
 }
 
