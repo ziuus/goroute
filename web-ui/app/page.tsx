@@ -732,6 +732,18 @@ wire_api = "responses"`;
     }
   };
 
+  const getProviderModels = (providerId: string): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const c of catalog) {
+      if (c?.provider === providerId && c?.model && !seen.has(c.model)) {
+        seen.add(c.model);
+        out.push(c.model);
+      }
+    }
+    return out;
+  };
+
   const handleSyncModels = async (providerId: string) => {
     setSyncingModelsFor(providerId);
     try {
@@ -2558,13 +2570,7 @@ wire_api = "responses"`;
 
                   {/* Card 1.5: Synced Models */}
                   {(() => {
-                    const studioModels = Array.from(
-                      new Set(
-                        catalog
-                          .filter(c => c?.provider === studioProv.id && c?.model)
-                          .map(c => c.model as string)
-                      )
-                    );
+                    const studioModels = getProviderModels(studioProv.id);
                     return (
                       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800/90 dark:bg-[#12131A]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3066,7 +3072,7 @@ wire_api = "responses"`;
                             {accCount} Connection{accCount !== 1 ? 's' : ''}
                           </span>
                           {(() => {
-                            const provModelCount = catalog.filter(c => c.provider === p.id).length;
+                            const provModelCount = getProviderModels(p.id).length;
                             return provModelCount > 0 ? (
                               <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                                 {provModelCount} Models

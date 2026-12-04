@@ -213,15 +213,37 @@ func (s *RadarStore) PruneRemovedModels(provider string, activeModels []string) 
 			}
 		}
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
 	rows.Close()
+
+	if len(toDelete) == 0 {
+		return 0, nil
+	}
+
+	tx, err := s.db.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	stmt, err := tx.Prepare(`DELETE FROM radar_catalog WHERE id = ?`)
+	if err != nil {
+		_ = tx.Rollback()
+		return 0, err
+	}
+	defer stmt.Close()
 
 	pruned := 0
 	for _, id := range toDelete {
-		if res, err := s.db.db.Exec(`DELETE FROM radar_catalog WHERE id = ?`, id); err == nil {
+		if res, err := stmt.Exec(id); err == nil {
 			if n, _ := res.RowsAffected(); n > 0 {
 				pruned += int(n)
 			}
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
 	}
 	return pruned, nil
 }

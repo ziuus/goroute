@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	gosync "sync"
 	"sync/atomic"
 	"time"
 
@@ -3671,24 +3672,42 @@ func (s *Server) SyncProviderModels(ctx context.Context, id string) ([]string, i
 	return modelNames, savedCount, prunedCount, nil
 }
 
-// SyncAllProviderModels refreshes models for every registered provider in the router.
+// SyncAllProviderModels refreshes models for every registered provider in the router with bounded concurrency.
 func (s *Server) SyncAllProviderModels(ctx context.Context) {
-	for _, p := range s.router.GetAllProviders() {
-		if ctx.Err() != nil {
-			return
-		}
-		syncCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		_, _, _, _ = s.SyncProviderModels(syncCtx, p.ID())
-		cancel()
+	provs := s.router.GetAllProviders()
+	if len(provs) == 0 {
+		return
 	}
+	sem := make(chan struct{}, 4)
+	var wg gosync.WaitGroup
+	for _, p := range provs {
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		go func(provID string) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			syncCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			_, _, _, _ = s.SyncProviderModels(syncCtx, provID)
+		}(p.ID())
+	}
+	wg.Wait()
 }
 
-// StartModelSyncScheduler periodically refreshes provider models in the background until ctx is canceled.
+// StartModelSyncScheduler runs an initial model sync and periodically refreshes provider models until ctx is canceled.
 func (s *Server) StartModelSyncScheduler(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		return
 	}
 	go func() {
+		s.SyncAllProviderModels(ctx)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
