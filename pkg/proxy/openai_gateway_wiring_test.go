@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gorilla/websocket"
+	"github.com/ziuus/goroute/pkg/catalog"
 	"github.com/ziuus/goroute/pkg/quota"
 	"github.com/ziuus/goroute/pkg/router"
 )
@@ -289,5 +291,39 @@ func TestWebFetchRoutesToRegistryProvider(t *testing.T) {
 	}
 	if gotAuth != "Bearer jina-key" || gotFormat != "markdown" {
 		t.Errorf("upstream headers auth=%q format=%q", gotAuth, gotFormat)
+	}
+}
+
+// A ws catalog row is selectable through /v1/chat/completions: the router finds
+// the configured provider by its catalog model and the WS adapter answers.
+func TestWebSocketProviderServesChat(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	socket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer session-token" {
+			t.Errorf("handshake auth = %q", r.Header.Get("Authorization"))
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var frame map[string]interface{}
+		if err := conn.ReadJSON(&frame); err != nil {
+			t.Errorf("frame: %v", err)
+			return
+		}
+		_ = conn.WriteJSON(map[string]interface{}{"event": "appendText", "text": "from socket"})
+		_ = conn.WriteJSON(map[string]interface{}{"event": "done"})
+	}))
+	defer socket.Close()
+
+	entry := catalog.FindEntry("copilot-web")
+	if entry == nil || len(entry.Models) == 0 {
+		t.Fatal("copilot-web has no catalog models")
+	}
+	ts := newReloadedServer(t, "providers:\n  - id: copilot-web\n    type: ws\n    base_url: ws"+strings.TrimPrefix(socket.URL, "http")+"\n    api_key: session-token\n")
+	status, body := postJSON(t, ts.URL+"/v1/chat/completions", `{"model":"`+entry.Models[0]+`","messages":[{"role":"user","content":"hi"}]}`)
+	if status != http.StatusOK || !strings.Contains(body, "from socket") {
+		t.Fatalf("status = %d body = %s", status, body)
 	}
 }

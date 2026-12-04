@@ -84,6 +84,7 @@ var nativeTypes = map[string]bool{
 	"image": true, "video": true, "embedding": true, "rerank": true,
 	"moderation": true, "music": true, "ocr": true, "upscale": true,
 	"gitlab": true, "bedrock": true, "venice": true, "auto": true, "fetch": true,
+	"ws": true, "stdio": true,
 }
 
 // Supported reports whether GoRoute has an executor for this provider entry.
@@ -101,6 +102,14 @@ func (e CatalogEntry) Supported() bool {
 	// provider, which is exactly what OmniRoute's zero-config entry does.
 	if e.Type == "auto" {
 		return true
+	}
+	// Browser-session sockets and local app-servers carry their transport in
+	// the endpoint scheme rather than an HTTP base URL.
+	if e.Type == "ws" {
+		return strings.HasPrefix(e.BaseURL, "ws://") || strings.HasPrefix(e.BaseURL, "wss://")
+	}
+	if e.Type == "stdio" {
+		return strings.Contains(e.BaseURL, "://")
 	}
 	if e.Type == "search" {
 		return e.BaseURL != ""

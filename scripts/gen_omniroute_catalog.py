@@ -37,6 +37,8 @@ FORMAT_TYPE = {"openai": "openai", "claude": "anthropic", "gemini": "gemini",
 SPECIAL = {
     "gemini": dict(type="openai", base="https://generativelanguage.googleapis.com/v1beta/openai", auth="bearer"),
     "agentrouter": dict(type="openai", base="https://api.agentrouter.org/v1", auth="bearer"),
+    "minimax-code": dict(base="minimax-code://gateway", auth="none", type="stdio", format="stdio"),
+    "zcode": dict(base="zcode://app-server/stdio", auth="none", type="stdio", format="stdio"),
     "mistral": dict(type="mistral", base="https://api.mistral.ai/v1", auth="bearer"),
 }
 
@@ -71,6 +73,13 @@ OPENAI_PROFILES = {
     "azure-ai": dict(kind="azure-ai", auth="api-key", needs_base=True),
     "azure-openai": dict(kind="azure-openai", auth="api-key", needs_base=True),
     "byteplus": dict(base="https://ark.ap-southeast.bytepluses.com/api/v3", auth="bearer"),
+    "auggie": dict(base="auggie://cli/stdio", auth="none", type="stdio", format="stdio"),
+    "codex-app-server": dict(base="codex-app-server://cli/websocket", auth="none", type="stdio",
+                             format="stdio"),
+    "copilot-m365-web": dict(base="wss://substrate.office.com/m365Copilot/Chathub", auth="cookie",
+                             type="ws", format="ws"),
+    "copilot-web": dict(base="wss://copilot.microsoft.com/c/api/chat?api-version=2", auth="cookie",
+                        type="ws", format="ws"),
     "clarifai": dict(base="https://api.clarifai.com/v2/ext/openai/v1", auth="authorization-key"),
     "cliproxyapi": dict(base="http://127.0.0.1:8317/v1", auth="bearer"),
     "datarobot": dict(base="https://app.datarobot.com", kind="datarobot", auth="bearer"),
@@ -108,20 +117,14 @@ UNSUPPORTED_REASONS = {
     "typesafe": "OmniRoute uses TypeSafe only for System One (Jev) combo evaluation; it is not a chat API, so there is no chat route to implement.",
     "adobe-firefly": "Adobe Firefly media generation runs on a web-session ARP/JWT handshake with blob upload and BKS polling, not an HTTP model API.",
     "amazon-q": "AWS Builder ID / imported refresh-token OAuth plus Kiro's proprietary event-stream protocol.",
-    "auggie": "spawns the local `auggie` CLI over stdio (auggie://cli/stdio); there is no HTTP endpoint.",
-    "codex-app-server": "dials a local `codex app-server` JSON-RPC/WebSocket process (codex-app-server://cli/websocket).",
     "codex-cloud": "OpenAI Codex cloud task API (asynchronous agent runs), not a chat completion endpoint.",
-    "copilot-m365-web": "Microsoft 365 Copilot browser WebSocket session, not an HTTP API.",
-    "copilot-web": "GitHub Copilot web chat WebSocket session, not an HTTP API.",
     "devin": "Devin cloud-agent task API driven by its CLI, not a chat completion endpoint.",
     "devin-cli": "local Devin CLI OAuth session, not an HTTP model endpoint.",
     "devin-cli-agentic": "local Devin CLI agentic process, not an HTTP model endpoint.",
     "googleflow": "Google Flow media executor; OmniRoute itself ships it as a stub with no fixed wire surface.",
     "jules": "Google Jules cloud-agent task API (asynchronous agent runs), not a chat completion endpoint.",
-    "minimax-code": "spawns the local MiniMax Code runtime (minimax-code://gateway), not an HTTP endpoint.",
     "poe-web": "Poe browser-session GraphQL interaction (/api/gql_POST), not an HTTP chat API.",
     "renderhour": "RenderHour account OAuth plus its media generation API, not a chat completion endpoint.",
-    "zcode": "spawns the local ZCode app-server (zcode://app-server/stdio), not an HTTP endpoint.",
     "zed": "Zed hosted-agent OAuth session, not a chat completion endpoint.",
 }
 
@@ -722,7 +725,7 @@ def main():
 
         http_base = base.startswith("http://") or base.startswith("https://")
         executable_types = {"openai", "mistral", "anthropic", "openai-responses",
-                            "web-cookie", "audio", "search"}
+                            "web-cookie", "audio", "search", "stdio", "ws", "fetch"}
         if typ == "image":
             compatible = http_base and bool(img) and img["format"] in IMAGE_FORMATS
         elif typ == "video":
@@ -735,7 +738,7 @@ def main():
             compatible = http_base and bool(emb) and emb["format"] in EMBEDDING_FORMATS
         elif typ in NATIVE.values():
             compatible = True
-        elif typ in executable_types and (http_base or typ in ("audio", "search")):
+        elif typ in executable_types and (http_base or typ in ("audio", "search", "stdio", "ws")):
             compatible = True
         else:
             compatible = False
@@ -831,6 +834,18 @@ def main():
             upscale_format=(up.get("format") if up else ""),
             upscale_models=(up.get("models") if up else []),
         ))
+
+    # Transport profiles also cover rows that OmniRoute only registers through
+    # its executor map: the adapter exists, so the row is executable on that
+    # transport rather than an unsupported gateway.
+    for row in rows:
+        profile = OPENAI_PROFILES.get(row["id"])
+        if profile and profile.get("type") in ("stdio", "ws", "fetch"):
+            row["type"] = profile["type"]
+            row["base"] = profile.get("base") or row["base"]
+            row["auth_header"] = profile.get("auth", row["auth_header"])
+            row["compatible"] = True
+            row["unsupported_reason"] = ""
 
     lines = [
         "package catalog",

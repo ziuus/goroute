@@ -30,8 +30,10 @@ import (
 	"github.com/ziuus/goroute/pkg/providers/mistral"
 	"github.com/ziuus/goroute/pkg/providers/openai"
 	"github.com/ziuus/goroute/pkg/providers/responses"
+	"github.com/ziuus/goroute/pkg/providers/stdio"
 	"github.com/ziuus/goroute/pkg/providers/venice"
 	"github.com/ziuus/goroute/pkg/providers/webcookie"
+	"github.com/ziuus/goroute/pkg/providers/ws"
 	"github.com/ziuus/goroute/pkg/proxy"
 	"github.com/ziuus/goroute/pkg/quota"
 	"github.com/ziuus/goroute/pkg/router"
@@ -86,6 +88,25 @@ func newAPIKeyProvider(pCfg config.ProviderConfig) providers.Provider {
 	switch pCfg.Type {
 	case "mistral":
 		provider = mistral.NewProviderWithKeys(pCfg.ID, baseURL, keys, pCfg.Headers)
+	case "ws":
+		var keys []string
+		for _, account := range pCfg.Accounts {
+			if account.APIKey != "" {
+				keys = append(keys, account.APIKey)
+			} else if account.AccessToken != "" {
+				keys = append(keys, account.AccessToken)
+			}
+		}
+		if pCfg.APIKey != "" {
+			keys = append(keys, pCfg.APIKey)
+		}
+		token := ""
+		if len(keys) > 0 {
+			token = keys[0]
+		}
+		provider = ws.New(ws.Config{ID: pCfg.ID, Endpoint: baseURL, Token: token})
+	case "stdio":
+		provider = stdio.New(stdio.Config{ID: pCfg.ID})
 	case "gitlab":
 		if baseURL == "" {
 			baseURL = "https://gitlab.com/api/v4/code_suggestions"

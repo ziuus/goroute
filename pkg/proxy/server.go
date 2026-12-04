@@ -46,8 +46,10 @@ import (
 	"github.com/ziuus/goroute/pkg/providers/mistral"
 	"github.com/ziuus/goroute/pkg/providers/openai"
 	"github.com/ziuus/goroute/pkg/providers/responses"
+	"github.com/ziuus/goroute/pkg/providers/stdio"
 	"github.com/ziuus/goroute/pkg/providers/venice"
 	"github.com/ziuus/goroute/pkg/providers/webcookie"
+	"github.com/ziuus/goroute/pkg/providers/ws"
 	"github.com/ziuus/goroute/pkg/quota"
 	"github.com/ziuus/goroute/pkg/resilience"
 	"github.com/ziuus/goroute/pkg/router"
@@ -4459,6 +4461,29 @@ func (s *Server) Reload() error {
 			} else {
 				s.router.RegisterProvider(webcookie.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader))
 			}
+		case "ws":
+			var keys []string
+			for _, a := range pCfg.Accounts {
+				if a.APIKey != "" {
+					keys = append(keys, a.APIKey)
+				} else if a.AccessToken != "" {
+					keys = append(keys, a.AccessToken)
+				}
+			}
+			if pCfg.APIKey != "" {
+				keys = append(keys, pCfg.APIKey)
+			}
+			endpoint := catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL)
+			if endpoint == "" {
+				endpoint = pCfg.BaseURL
+			}
+			token := ""
+			if len(keys) > 0 {
+				token = keys[0]
+			}
+			s.router.RegisterProvider(ws.New(ws.Config{ID: pCfg.ID, Endpoint: endpoint, Token: token}))
+		case "stdio":
+			s.router.RegisterProvider(stdio.New(stdio.Config{ID: pCfg.ID}))
 		case "gitlab":
 			var keys []string
 			for _, a := range pCfg.Accounts {
