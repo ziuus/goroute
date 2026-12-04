@@ -370,6 +370,9 @@ func (s *Server) setupRoutes() {
 	// System One typed decisions (TypeSafe, OpenRouter alpha)
 	s.registerSystemOneRoutes()
 
+	// Native OpenAI Decisions (POST /v1/decisions)
+	s.registerDecisionsRoutes()
+
 	// Agent-to-Agent (A2A) protocol
 	s.registerA2ARoutes()
 
@@ -4646,7 +4649,7 @@ func (s *Server) Reload() error {
 				prov.SetStrategy(pCfg.Strategy)
 			}
 			s.router.RegisterProvider(prov)
-		case "search", "audio", "image", "video", "embedding", "rerank", "moderation", "systemone":
+		case "search", "audio", "image", "video", "embedding", "rerank", "moderation", "systemone", "systemone-compatible":
 			// Configured web-search / audio / media / specialty / decisions
 			// providers are consumed by their dedicated endpoints, not the chat
 			// router.

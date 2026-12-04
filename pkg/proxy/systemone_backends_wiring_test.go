@@ -164,7 +164,8 @@ func TestSystemOneListsFlaggedBackends(t *testing.T) {
 	}))
 	defer stub.Close()
 
-	ts := newReloadedServer(t, "providers:\n  - id: ollama-local\n    type: openai\n    base_url: "+stub.URL+"/v1\n")
+	ts := newReloadedServer(t, "providers:\n  - id: ollama-local\n    type: openai\n    base_url: "+stub.URL+"/v1\n"+
+		"  - id: openai\n    type: openai\n    base_url: http://127.0.0.1:1/v1\n    api_key: sk-openai\n")
 
 	for _, path := range []string{"/v1/systemone", "/v1/systemone/models", "/api/v1/systemone"} {
 		resp, err := http.Get(ts.URL + path)
@@ -194,13 +195,16 @@ func TestSystemOneListsFlaggedBackends(t *testing.T) {
 				t.Errorf("%s row %+v is not a decisions row", path, row)
 			}
 		}
-		for _, want := range []string{"typesafe/jev-latest", "cloudflare-ai/jev", "cloudflare-ai/clef", "cloudflare-ai/clef-flash", "ollama-local/llama3.2:latest", "ollama-local/qwen3:8b"} {
+		for _, want := range []string{"typesafe/jev-latest", "cloudflare-ai/jev", "cloudflare-ai/clef", "cloudflare-ai/clef-flash", "ollama-local/llama3.2:latest", "ollama-local/qwen3:8b", "openai/gpt-6-luna"} {
 			if _, ok := ids[want]; !ok {
 				t.Errorf("%s is missing decisions model %q (got %v)", path, want, ids)
 			}
 		}
 		if ids["cloudflare-ai/jev"] != "systemone" {
 			t.Errorf("%s api_format = %q", path, ids["cloudflare-ai/jev"])
+		}
+		if ids["openai/gpt-6-luna"] != "decisions" {
+			t.Errorf("%s native decisions api_format = %q", path, ids["openai/gpt-6-luna"])
 		}
 	}
 }

@@ -358,6 +358,58 @@ func TestResolveModelBackends(t *testing.T) {
 	}
 }
 
+// A configured System One node is reached at its own /v1/systemone, and its
+// prefix/model id is split without accepting a client-supplied URL.
+func TestCustomEndpointAndSplit(t *testing.T) {
+	endpoints := []struct {
+		base    string
+		want    string
+		wantErr bool
+	}{
+		{"https://node.example", "https://node.example/v1/systemone", false},
+		{"https://node.example/v1", "https://node.example/v1/systemone", false},
+		{"https://node.example/v1/systemone", "https://node.example/v1/systemone", false},
+		{"https://node.example/systemone", "https://node.example/systemone", false},
+		{"https://node.example/v1?x=1", "", true},
+		{"https://user:pass@node.example/v1", "", true},
+		{"http://169.254.169.254/v1", "", true},
+		{"", "", true},
+	}
+	for _, tc := range endpoints {
+		got, err := CustomEndpoint(tc.base)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("CustomEndpoint(%q) should fail", tc.base)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Errorf("CustomEndpoint(%q) = %q, %v; want %q", tc.base, got, err, tc.want)
+		}
+	}
+
+	cases := []struct {
+		model        string
+		wantPrefix   string
+		wantUpstream string
+		wantOK       bool
+	}{
+		{"acme/llama3.2", "acme", "llama3.2", true},
+		{"acme/vendor/model", "acme", "vendor/model", true},
+		{"typesafe/jev-1.13", "", "", false},
+		{"ollama-local/llama3", "", "", false},
+		{"openai/gpt-6-luna", "", "", false},
+		{"acme/", "", "", false},
+		{"no-slash", "", "", false},
+	}
+	for _, tc := range cases {
+		prefix, upstream, ok := SplitCustomModel(tc.model)
+		if ok != tc.wantOK || prefix != tc.wantPrefix || upstream != tc.wantUpstream {
+			t.Errorf("SplitCustomModel(%q) = %q, %q, %v", tc.model, prefix, upstream, ok)
+		}
+	}
+}
+
 func TestListOllamaModels(t *testing.T) {
 	var gotPath string
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

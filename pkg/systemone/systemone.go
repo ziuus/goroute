@@ -84,7 +84,14 @@ const (
 	BackendCloudflare Backend = "cloudflare"
 	// BackendOllamaLocal is a local Ollama host serving /v1/systemone.
 	BackendOllamaLocal Backend = "ollama-local"
+	// BackendCustom is a user-configured System One node
+	// (type "systemone-compatible") reached through its prefix.
+	BackendCustom Backend = "custom"
 )
+
+// NodeType is the provider type of a configured System One node, mirroring
+// OmniRoute's SYSTEM_ONE_NODE_TYPE.
+const NodeType = "systemone-compatible"
 
 // Target is a client model id resolved onto the backend that serves it.
 type Target struct {
@@ -295,7 +302,8 @@ func ResolveModel(model string) (Target, error) {
 		Message: fmt.Sprintf(
 			"unknown decisions model %q: use \"typesafe/<model>\", a bare jev-* alias, "+
 				"\"openrouter/<vendor>/<model>\", \"cloudflare-ai/<jev|clef|clef-flash>\" "+
-				"(needs the %s feature flag), or \"ollama-local/<model>\" (needs the %s feature flag)",
+				"(needs the %s feature flag), \"ollama-local/<model>\" (needs the %s feature flag), "+
+				"or \"<prefix>/<model>\" for a configured System One node",
 			model, FlagCloudflareBackend, FlagOllamaLocalBackend),
 	}
 }
@@ -459,6 +467,55 @@ func OllamaURL(base string) (string, error) {
 		path = path[:len(path)-len("/v1")]
 	}
 	u.Path = path + TypeSafePath
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String(), nil
+}
+
+var nodePrefix = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// SplitCustomModel splits a `<prefix>/<model>` decisions id for a
+// user-configured System One node. Built-in prefixes are excluded because
+// ResolveModel owns them; the caller must still resolve the prefix against
+// configured nodes and never against a client-supplied URL.
+func SplitCustomModel(model string) (prefix, upstream string, ok bool) {
+	trimmed := strings.TrimSpace(model)
+	separator := strings.Index(trimmed, "/")
+	if separator <= 0 || separator == len(trimmed)-1 {
+		return "", "", false
+	}
+	prefix = strings.TrimSpace(trimmed[:separator])
+	upstream = strings.TrimSpace(trimmed[separator+1:])
+	switch strings.ToLower(prefix) {
+	case "typesafe", "openrouter", "cloudflare-ai", "cf", "ollama-local", "openai":
+		return "", "", false
+	}
+	if !nodePrefix.MatchString(strings.ToLower(prefix)) || !validModel(upstream) {
+		return "", "", false
+	}
+	return prefix, upstream, true
+}
+
+// CustomEndpoint normalizes a configured System One node's base URL into its
+// `/v1/systemone` URL. A base with credentials, a query, a fragment or a
+// non-http(s) scheme, or one pointing at a metadata host, is refused so a key
+// is never sent there.
+func CustomEndpoint(base string) (string, error) {
+	raw := strings.TrimSpace(base)
+	if raw == "" {
+		return "", &RequestError{Status: http.StatusBadRequest, Message: "The System One node has no usable base URL"}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" || IsMetadataHost(u.Hostname()) {
+		return "", &RequestError{Status: http.StatusBadRequest, Message: "Invalid or blocked System One base URL"}
+	}
+	path := strings.TrimRight(u.Path, "/")
+	if !strings.HasSuffix(strings.ToLower(path), "/systemone") {
+		path = strings.TrimSuffix(path, "/v1")
+		path += TypeSafePath
+	}
+	u.Path = path
 	u.RawQuery = ""
 	u.Fragment = ""
 	return u.String(), nil

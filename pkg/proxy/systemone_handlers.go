@@ -10,13 +10,15 @@ import (
 
 	"github.com/ziuus/goroute/pkg/catalog"
 	"github.com/ziuus/goroute/pkg/config"
+	"github.com/ziuus/goroute/pkg/decisions"
 	"github.com/ziuus/goroute/pkg/systemone"
 )
 
 func (s *Server) registerSystemOneRoutes() {
 	// System One typed decisions (TypeSafe, OpenRouter alpha, Cloudflare
-	// Workers AI, local Ollama). Decisions models never join chat routing: they
-	// answer noul/choice/score questions with calibrated probabilities.
+	// Workers AI, local Ollama and configured System One nodes). Decisions
+	// models never join chat routing: they answer noul/choice/score questions
+	// with calibrated probabilities.
 	s.mux.Post("/v1/systemone", s.handleSystemOne)
 	s.mux.Post("/api/v1/systemone", s.handleSystemOne)
 	s.mux.Get("/v1/systemone", s.handleSystemOneModels)
@@ -54,14 +56,19 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 	encoded, _ := json.Marshal(raw)
 	_ = json.Unmarshal(encoded, &req)
 
-	target, err := systemone.ResolveModel(req.Model)
-	if err != nil {
+	cfg, _ := config.Load(s.cfgPath)
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+
+	target, resolveErr := s.resolveSystemOneTarget(cfg, req.Model)
+	if resolveErr != nil {
 		var bad *systemone.RequestError
-		if errors.As(err, &bad) {
+		if errors.As(resolveErr, &bad) {
 			writeSystemOneError(w, bad.Status, "invalid_request_error", bad.Message)
 			return
 		}
-		writeSystemOneError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
+		writeSystemOneError(w, http.StatusBadRequest, "invalid_request_error", resolveErr.Error())
 		return
 	}
 	// Default-off backends are refused before any credential lookup, exactly as
@@ -91,10 +98,6 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 	if req.Provider != "" {
 		providerID = req.Provider
 	}
-	cfg, _ := config.Load(s.cfgPath)
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
 	chosen := findConfiguredProvider(cfg, providerID)
 	if chosen == nil {
 		writeSystemOneError(w, http.StatusBadRequest, "invalid_request_error",
@@ -117,7 +120,7 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 	}
 	// A local Ollama needs no key; every other backend refuses an empty one.
 	if credential == "" && target.Backend != systemone.BackendOllamaLocal {
-		writeSystemOneError(w, http.StatusUnauthorized, "authentication_error",
+		writeSystemOneError(w, http.StatusBadRequest, "invalid_request_error",
 			"No active credentials for provider: "+chosen.ID)
 		return
 	}
@@ -128,14 +131,28 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 		Credential: credential,
 		AuthHeader: "bearer",
 	}
+	var endpointErr error
 	switch target.Backend {
 	case systemone.BackendCloudflare:
 		spec.URL = base
 		spec.AccountID = headerValue(chosen.Headers, "account_id", "account-id")
 	case systemone.BackendOllamaLocal:
 		spec.URL = base
+	case systemone.BackendCustom:
+		// The destination always comes from the configured node, never from the
+		// request.
+		spec.URL, endpointErr = systemone.CustomEndpoint(base)
 	default:
 		spec.URL = systemone.Endpoint(target.Backend, base)
+	}
+	if endpointErr != nil {
+		var bad *systemone.RequestError
+		if errors.As(endpointErr, &bad) {
+			writeSystemOneError(w, bad.Status, "invalid_request_error", bad.Message)
+			return
+		}
+		writeSystemOneError(w, http.StatusBadRequest, "invalid_request_error", endpointErr.Error())
+		return
 	}
 
 	body, err := systemone.Decide(r.Context(), spec, systemone.Request{
@@ -171,9 +188,30 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
+// resolveSystemOneTarget resolves a built-in decisions model, then a
+// `<prefix>/<model>` id for a configured System One node. A node is never
+// resolved from a client-supplied URL: only its configured row is consulted.
+func (s *Server) resolveSystemOneTarget(cfg *config.Config, model string) (systemone.Target, error) {
+	target, err := systemone.ResolveModel(model)
+	if err == nil {
+		return target, nil
+	}
+	if prefix, upstream, ok := systemone.SplitCustomModel(model); ok {
+		if node := findSystemOneNode(cfg, prefix); node != nil {
+			return systemone.Target{
+				Backend:    systemone.BackendCustom,
+				ProviderID: node.ID,
+				Model:      upstream,
+			}, nil
+		}
+	}
+	return target, err
+}
+
 // handleSystemOneModels lists the decisions-capable models, as OmniRoute's
 // /v1/systemone/models does. Flag-gated backends appear only when enabled; a
-// configured local Ollama contributes the models it has installed.
+// configured local Ollama contributes the models it has installed, and a
+// configured openai connection contributes the native Decisions model.
 func (s *Server) handleSystemOneModels(w http.ResponseWriter, r *http.Request) {
 	type model struct {
 		ID        string `json:"id"`
@@ -184,13 +222,18 @@ func (s *Server) handleSystemOneModels(w http.ResponseWriter, r *http.Request) {
 	}
 	seen := map[string]bool{}
 	data := []model{}
-	add := func(provider, id string) {
+	add := func(provider, id, apiFormat string) {
 		full := provider + "/" + strings.TrimSpace(id)
 		if strings.TrimSpace(id) == "" || seen[full] {
 			return
 		}
 		seen[full] = true
-		data = append(data, model{ID: full, Object: "model", Type: "decisions", Provider: provider, APIFormat: "systemone"})
+		data = append(data, model{ID: full, Object: "model", Type: "decisions", Provider: provider, APIFormat: apiFormat})
+	}
+
+	cfg, _ := config.Load(s.cfgPath)
+	if cfg == nil {
+		cfg = &config.Config{}
 	}
 
 	for _, e := range catalog.All() {
@@ -198,28 +241,30 @@ func (s *Server) handleSystemOneModels(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, name := range e.Models {
-			add(e.ID, name)
+			add(e.ID, name, "systemone")
 		}
 	}
 	if !seen["typesafe/"+systemone.TypeSafeDefaultModel] {
-		add("typesafe", systemone.TypeSafeDefaultModel)
+		add("typesafe", systemone.TypeSafeDefaultModel, "systemone")
 	}
 	if systemone.BackendEnabled(systemone.BackendCloudflare) {
 		for id := range systemone.CloudflareDecisionModels {
-			add("cloudflare-ai", id)
+			add("cloudflare-ai", id, "systemone")
 		}
 	}
 	if systemone.BackendEnabled(systemone.BackendOllamaLocal) {
-		cfg, _ := config.Load(s.cfgPath)
-		if cfg != nil {
-			if chosen := findConfiguredProvider(cfg, "ollama-local"); chosen != nil {
-				if names, err := systemone.ListOllamaModels(r.Context(), chosen.BaseURL); err == nil {
-					for _, name := range names {
-						add("ollama-local", name)
-					}
+		if chosen := findConfiguredProvider(cfg, "ollama-local"); chosen != nil {
+			if names, err := systemone.ListOllamaModels(r.Context(), chosen.BaseURL); err == nil {
+				for _, name := range names {
+					add("ollama-local", name, "systemone")
 				}
 			}
 		}
+	}
+	// Native Decisions models are listed only when their connection exists,
+	// mirroring OmniRoute's authorized-catalog projection.
+	if findConfiguredProvider(cfg, decisions.ProviderID) != nil {
+		add(decisions.ProviderID, decisions.DefaultModelID, "decisions")
 	}
 	sort.Slice(data, func(i, j int) bool { return data[i].ID < data[j].ID })
 
@@ -236,6 +281,25 @@ func findConfiguredProvider(cfg *config.Config, id string) *config.ProviderConfi
 			return p
 		}
 		if entry != nil && entry.Alias != "" && p.ID == entry.Alias {
+			return p
+		}
+	}
+	return nil
+}
+
+// findSystemOneNode resolves a configured System One node by its prefix
+// (headers.prefix, or the row id when no separate prefix is set).
+func findSystemOneNode(cfg *config.Config, prefix string) *config.ProviderConfig {
+	for i := range cfg.Providers {
+		p := &cfg.Providers[i]
+		if p.Type != systemone.NodeType {
+			continue
+		}
+		nodePrefix := headerValue(p.Headers, "prefix")
+		if nodePrefix == "" {
+			nodePrefix = p.ID
+		}
+		if strings.EqualFold(strings.TrimSpace(nodePrefix), strings.TrimSpace(prefix)) {
 			return p
 		}
 	}
