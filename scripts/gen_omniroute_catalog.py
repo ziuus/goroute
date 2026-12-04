@@ -82,6 +82,9 @@ OPENAI_PROFILES = {
     "gitlab-duo": dict(base="https://gitlab.com/api/v4/code_suggestions", kind="gitlab",
                        auth="bearer", type="gitlab"),
     "jembatanai": dict(base="https://freeai.jembatanai.com/v1", auth="bearer"),
+    "jina-reader": dict(base="https://r.jina.ai", auth="bearer", type="fetch", format="fetch"),
+    "tinyfish": dict(base="https://api.fetch.tinyfish.ai", auth="x-api-key", type="fetch",
+                     format="fetch"),
     "kimi-coding": dict(base="https://api.kimi.com/coding/v1/messages?beta=true",
                         auth="x-api-key", type="anthropic"),
     "kimi-coding-apikey": dict(base="https://api.kimi.com/coding/v1", auth="x-api-key"),
@@ -114,12 +117,10 @@ UNSUPPORTED_REASONS = {
     "devin-cli": "local Devin CLI OAuth session, not an HTTP model endpoint.",
     "devin-cli-agentic": "local Devin CLI agentic process, not an HTTP model endpoint.",
     "googleflow": "Google Flow media executor; OmniRoute itself ships it as a stub with no fixed wire surface.",
-    "jina-reader": "Jina Reader URL-to-markdown fetch API (/v1/web/fetch), not a chat completion endpoint.",
     "jules": "Google Jules cloud-agent task API (asynchronous agent runs), not a chat completion endpoint.",
     "minimax-code": "spawns the local MiniMax Code runtime (minimax-code://gateway), not an HTTP endpoint.",
     "poe-web": "Poe browser-session GraphQL interaction (/api/gql_POST), not an HTTP chat API.",
     "renderhour": "RenderHour account OAuth plus its media generation API, not a chat completion endpoint.",
-    "tinyfish": "TinyFish Fetch API with an X-API-Key header (/v1/web/fetch), not a chat completion endpoint.",
     "zcode": "spawns the local ZCode app-server (zcode://app-server/stdio), not an HTTP endpoint.",
     "zed": "Zed hosted-agent OAuth session, not a chat completion endpoint.",
 }
@@ -747,6 +748,8 @@ def main():
             # once the caller configures its endpoint, exactly like OmniRoute.
             typ = profile.get("type", "openai")
             compatible = True
+            if profile.get("format"):
+                fmt = profile["format"]
 
         # Non-chat media families execute independently of the chat row.
         music_ok = bool(mus and mus["format"] in MUSIC_FORMATS and

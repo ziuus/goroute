@@ -83,7 +83,7 @@ var nativeTypes = map[string]bool{
 	"openai-responses": true, "web-cookie": true, "audio": true, "search": true,
 	"image": true, "video": true, "embedding": true, "rerank": true,
 	"moderation": true, "music": true, "ocr": true, "upscale": true,
-	"gitlab": true, "bedrock": true, "venice": true, "auto": true,
+	"gitlab": true, "bedrock": true, "venice": true, "auto": true, "fetch": true,
 }
 
 // Supported reports whether GoRoute has an executor for this provider entry.

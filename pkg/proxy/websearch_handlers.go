@@ -9,6 +9,7 @@ import (
 	"github.com/ziuus/goroute/pkg/catalog"
 	"github.com/ziuus/goroute/pkg/config"
 	searchpkg "github.com/ziuus/goroute/pkg/search"
+	"github.com/ziuus/goroute/pkg/webfetch"
 	"github.com/ziuus/goroute/pkg/websearch"
 )
 
@@ -35,6 +36,13 @@ func (s *Server) handleWebFetch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A named provider runs on its own registry wire (Jina Reader, TinyFish).
+	// Without one, the built-in HTML fetcher handles the URL.
+	if req.Provider != "" {
+		s.providerWebFetch(w, r, req)
+		return
+	}
+
 	resp, err := websearch.Fetch(r.Context(), req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -43,6 +51,75 @@ func (s *Server) handleWebFetch(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
+}
+
+// providerWebFetch serves the fetch-only catalog providers on /v1/web/fetch,
+// using the same provider config and credential resolution as search.
+func (s *Server) providerWebFetch(w http.ResponseWriter, r *http.Request, req websearch.FetchRequest) {
+	cfg, _ := config.Load(s.cfgPath)
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+
+	var chosen *config.ProviderConfig
+	for i := range cfg.Providers {
+		p := &cfg.Providers[i]
+		if p.ID == req.Provider {
+			chosen = p
+			break
+		}
+		if entry := catalog.FindEntry(req.Provider); entry != nil && entry.Alias != "" && p.ID == entry.Alias {
+			chosen = p
+			break
+		}
+	}
+	if chosen == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "web-fetch provider " + req.Provider + " is not configured; add it first"})
+		return
+	}
+
+	entry := catalog.FindEntry(chosen.ID)
+	if entry == nil || entry.BaseURL == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "web-fetch provider " + chosen.ID + " has no endpoint in the catalog"})
+		return
+	}
+
+	base := chosen.BaseURL
+	if base == "" {
+		base = entry.BaseURL
+	}
+	credential := chosen.APIKey
+	if credential == "" && len(chosen.Accounts) > 0 {
+		credential = chosen.Accounts[0].APIKey
+		if credential == "" {
+			credential = chosen.Accounts[0].AccessToken
+		}
+	}
+
+	resp, err := webfetch.Fetch(r.Context(), webfetch.Spec{
+		ProviderID: chosen.ID,
+		BaseURL:    base,
+		Credential: credential,
+		AuthHeader: entry.AuthHeader,
+	}, webfetch.Request{URL: req.URL, Format: req.Format, IncludeMetadata: req.IncludeMetadata})
+	if err != nil {
+		var upstream *webfetch.UpstreamError
+		status := http.StatusBadGateway
+		if errors.As(err, &upstream) {
+			status = upstream.StatusCode
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": err.Error()})
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "data": resp})
 }
 
 func (s *Server) handleWebMap(w http.ResponseWriter, r *http.Request) {

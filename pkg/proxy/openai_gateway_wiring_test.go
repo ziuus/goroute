@@ -256,3 +256,38 @@ func TestAutoModelRoutesToConfiguredProvider(t *testing.T) {
 		t.Errorf("auto routed with model %q; expected the provider's first catalog model", gotModel)
 	}
 }
+
+// /v1/web/fetch dispatches a named registry provider onto its own wire and
+// returns OmniRoute's success envelope.
+func TestWebFetchRoutesToRegistryProvider(t *testing.T) {
+	var gotAuth, gotFormat string
+	fetchStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotFormat = r.Header.Get("X-Return-Format")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"content":"# Fetched"}}`))
+	}))
+	defer fetchStub.Close()
+
+	ts := newReloadedServer(t, "providers:\n  - id: jina-reader\n    type: fetch\n    base_url: "+fetchStub.URL+"\n    api_key: jina-key\n")
+	status, body := postJSON(t, ts.URL+"/v1/web/fetch", `{"provider":"jina-reader","url":"https://example.com/page","format":"markdown"}`)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d body = %s", status, body)
+	}
+	var envelope struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Provider string `json:"provider"`
+			Content  string `json:"content"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &envelope); err != nil {
+		t.Fatalf("body %s: %v", body, err)
+	}
+	if !envelope.Success || envelope.Data.Provider != "jina-reader" || envelope.Data.Content != "# Fetched" {
+		t.Errorf("envelope = %+v", envelope)
+	}
+	if gotAuth != "Bearer jina-key" || gotFormat != "markdown" {
+		t.Errorf("upstream headers auth=%q format=%q", gotAuth, gotFormat)
+	}
+}
