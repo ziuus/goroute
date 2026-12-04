@@ -114,19 +114,20 @@ func TestProxyServerChatCompletions(t *testing.T) {
 		t.Errorf("expected at least 1 model in /v1/models")
 	}
 
-	// 4. Test /v1/embeddings
+	// 4. Test /v1/embeddings: an unprefixed model that is in no embedding
+	// registry entry must be rejected, never served by silently borrowing a
+	// chat provider.
 	embReqBody := `{"model":"dummy/dummy-model","input":"test string"}`
 	embResp, err := http.Post(ts.URL+"/v1/embeddings", "application/json", strings.NewReader(embReqBody))
 	if err != nil {
 		t.Fatalf("embeddings request failed: %v", err)
 	}
 	defer embResp.Body.Close()
-	if embResp.StatusCode != http.StatusOK {
-		t.Errorf("expected 200 OK from embeddings, got %d", embResp.StatusCode)
+	if embResp.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected 400 for an unregistered embedding model, got %d", embResp.StatusCode)
 	}
-	var embData providers.EmbeddingResponse
-	json.NewDecoder(embResp.Body).Decode(&embData)
-	if len(embData.Data) == 0 {
-		t.Errorf("expected embeddings data in response")
+	embBody, _ := io.ReadAll(embResp.Body)
+	if strings.Contains(string(embBody), "\"embedding\"") {
+		t.Errorf("unexpected fabricated embedding response: %s", string(embBody))
 	}
 }

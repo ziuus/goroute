@@ -274,8 +274,6 @@ func TestNestedCombosCycleDetection(t *testing.T) {
 	}
 }
 
-
-
 type schemaEdgeCaseProvider struct {
 	id         string
 	shouldFail bool
@@ -284,8 +282,8 @@ type schemaEdgeCaseProvider struct {
 	lastReq    *providers.ChatRequest
 }
 
-func (m *schemaEdgeCaseProvider) ID() string   { return m.id }
-func (m *schemaEdgeCaseProvider) Type() string { return "mock" }
+func (m *schemaEdgeCaseProvider) ID() string      { return m.id }
+func (m *schemaEdgeCaseProvider) Type() string    { return "mock" }
 func (m *schemaEdgeCaseProvider) IsHealthy() bool { return true }
 func (m *schemaEdgeCaseProvider) Models(ctx context.Context) ([]providers.ModelInfo, error) {
 	return []providers.ModelInfo{{ID: "claude-3-7-sonnet", Object: "model"}}, nil
@@ -418,5 +416,22 @@ func TestRouterFailoverSchemaPreservation(t *testing.T) {
 	respStr := string(resp)
 	if !strings.Contains(respStr, `"not-an-email"`) && !strings.Contains(respStr, `\"not-an-email\"`) {
 		t.Errorf("expected response to contain invalid email, got %s", respStr)
+	}
+}
+
+func TestExecuteSurfacesUpstreamErrorStatus(t *testing.T) {
+	prov := &mockProvider{id: "unauthorized-provider", shouldFail: true, failCode: http.StatusUnauthorized}
+	r := NewRouter()
+	r.RegisterProvider(prov)
+
+	_, _, status, err := r.Execute(context.Background(), &providers.ChatRequest{
+		Model:    "claude-3-7-sonnet",
+		Messages: []providers.ChatMessage{{Role: "user", Content: "hi"}},
+	})
+	if status != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 (upstream failure must not become 404)", status)
+	}
+	if err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected upstream 401 error, got %v", err)
 	}
 }

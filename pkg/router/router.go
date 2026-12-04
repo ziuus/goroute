@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ziuus/goroute/pkg/catalog"
 	"github.com/ziuus/goroute/pkg/fast"
 	"github.com/ziuus/goroute/pkg/providers"
 	"github.com/ziuus/goroute/pkg/resilience"
@@ -246,7 +247,7 @@ func (r *Router) ResolveTarget(model string) (Target, bool) {
 
 	// 4. Default model alias seed fallback (OmniRoute parity)
 	defaultAliases := map[string]Target{
-		"gemini-3.1-pro":               {ProviderID: "antigravity", Model: "gemini-pro-agent"},
+		"gemini-3.1-pro":                {ProviderID: "antigravity", Model: "gemini-pro-agent"},
 		"gemini-3.1-flash-lite-preview": {ProviderID: "antigravity", Model: "gemini-3.1-flash-lite"},
 		"claude-sonnet-4-6":             {ProviderID: "antigravity", Model: "claude-sonnet-4-6"},
 		"claude-opus-4-6":               {ProviderID: "antigravity", Model: "claude-opus-4-6"},
@@ -267,7 +268,19 @@ func (r *Router) ResolveTarget(model string) (Target, bool) {
 		}
 	}
 
-	// 5. Check if any active provider directly supports this model
+	// 5. Match against the declared catalog models of active providers. This is
+	// the same data /v1/models advertises, so any listed model is routable.
+	for pid := range r.providers {
+		if entry := catalog.FindEntry(pid); entry != nil {
+			for _, m := range entry.Models {
+				if m == model || strings.EqualFold(m, model) {
+					return Target{ProviderID: pid, Model: m}, true
+				}
+			}
+		}
+	}
+
+	// 6. Ask active providers what they currently serve.
 	ctx := context.Background()
 	for pid, p := range r.providers {
 		if mList, err := p.Models(ctx); err == nil {
@@ -332,27 +345,52 @@ func (r *Router) ListModels(ctx context.Context) ([]providers.ModelInfo, error) 
 		}
 	}
 
-	// 2. Add standard curated aliases if requested or as fallback when no combos exist
-	if len(models) == 0 || os.Getenv("EXPOSE_ALL_UPSTREAM_MODELS") == "true" {
-		standardAliases := []string{
-			"claude-3-7-sonnet",
-			"claude-3-5-sonnet",
-			"gpt-4o",
-			"gpt-4o-mini",
-		}
-		for _, alias := range standardAliases {
-			if !seen[alias] {
-				seen[alias] = true
-				models = append(models, providers.ModelInfo{
-					ID:      alias,
-					Object:  "model",
-					OwnedBy: "goroute",
-				})
+	// 2. Advertise the models declared by every configured provider. These come
+	// from the provider catalog (the upstream's own model list), never from
+	// invented aliases. Both the bare model ID and the explicit provider/model
+	// form are listed so clients can pick either.
+	for _, p := range r.providers {
+		entry := catalog.FindEntry(p.ID())
+		if entry == nil {
+			// Custom providers outside the catalog are asked directly.
+			pCtx, pCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			pModels, err := p.Models(pCtx)
+			pCancel()
+			if err != nil {
+				continue
 			}
+			for _, m := range pModels {
+				fullID := p.ID() + "/" + m.ID
+				if seen[fullID] {
+					continue
+				}
+				seen[fullID] = true
+				models = append(models, providers.ModelInfo{ID: fullID, Object: "model", OwnedBy: p.ID()})
+				if !seen[m.ID] {
+					seen[m.ID] = true
+					models = append(models, providers.ModelInfo{ID: m.ID, Object: "model", OwnedBy: p.ID()})
+				}
+			}
+			continue
+		}
+		for _, m := range entry.Models {
+			if m == "" || seen[m] {
+				continue
+			}
+			seen[m] = true
+			models = append(models, providers.ModelInfo{ID: m, Object: "model", OwnedBy: p.ID()})
+		}
+		for _, m := range entry.Models {
+			fullID := p.ID() + "/" + m
+			if m == "" || seen[fullID] {
+				continue
+			}
+			seen[fullID] = true
+			models = append(models, providers.ModelInfo{ID: fullID, Object: "model", OwnedBy: p.ID()})
 		}
 	}
 
-	// 3. Add provider direct models (only if EXPOSE_ALL_UPSTREAM_MODELS is set to avoid polluting CLI agent pickers)
+	// 3. Optionally merge live upstream model discovery from each provider.
 	if os.Getenv("EXPOSE_ALL_UPSTREAM_MODELS") == "true" {
 		for _, p := range r.providers {
 			pCtx, pCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
@@ -875,15 +913,30 @@ func (r *Router) executeDirect(ctx context.Context, req *providers.ChatRequest) 
 		log.Printf("[GoRoute] executeDirect: provider %s failed [%s] (status %d, err: %v), cooling down for %v...", p.ID(), pf.Type, statusCode, err, pf.LockoutDelay)
 		resilience.GlobalCooldown.MarkCooldown(p.ID(), req.Model, statusCode, errMsg, pf.LockoutDelay)
 		cb.RecordFailure()
-		lastErr = err
 		lastStatus = statusCode
 		if body != nil {
+			// Preserve the upstream error body so the caller sees the real
+			// failure (bad key, quota, model) instead of "no provider found".
+			if err == nil && statusCode >= 400 {
+				snippet, _ := io.ReadAll(io.LimitReader(body, 2048))
+				lastErr = fmt.Errorf("provider %s returned HTTP %d: %s", p.ID(), statusCode, strings.TrimSpace(string(snippet)))
+			} else {
+				lastErr = err
+			}
 			body.Close()
+		} else {
+			lastErr = err
 		}
 	}
 
-	if lastErr != nil {
+	if lastStatus != 0 {
+		if lastErr == nil {
+			lastErr = fmt.Errorf("provider request failed with HTTP %d", lastStatus)
+		}
 		return nil, false, lastStatus, lastErr
+	}
+	if lastErr != nil {
+		return nil, false, http.StatusBadGateway, lastErr
 	}
 	return nil, false, http.StatusNotFound, fmt.Errorf("no provider found for model: %s", req.Model)
 }

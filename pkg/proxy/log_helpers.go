@@ -148,8 +148,8 @@ func ExtractErrorMessage(body []byte, statusCode int) string {
 	if len(body) > 0 {
 		var errObj struct {
 			Error struct {
-				Message string `json:"message"`
-				Type    string `json:"type"`
+				Message string      `json:"message"`
+				Type    string      `json:"type"`
 				Code    interface{} `json:"code"`
 			} `json:"error"`
 			Detail  string `json:"detail"`

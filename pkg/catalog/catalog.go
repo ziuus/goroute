@@ -1,18 +1,301 @@
 package catalog
 
 import (
+	"net/url"
 	"strings"
 )
 
 type CatalogEntry struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`        // "openai", "antigravity", "kiro"
-	Category    string   `json:"category"`    // "frontier", "inference", "gateway", "cloud", "asia", "local", "oauth"
-	BaseURL     string   `json:"base_url"`
-	AuthType    string   `json:"auth_type"`   // "apikey", "oauth", "refresh_token", "none"
-	Description string   `json:"description"`
-	Models      []string `json:"models,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`     // "openai", "mistral", "antigravity", "kiro", "codex", "copilot", "cursor"
+	Category       string `json:"category"` // "frontier", "inference", "gateway", "cloud", "asia", "local", "oauth"
+	BaseURL        string `json:"base_url"`
+	AuthType       string `json:"auth_type"` // "apikey", "oauth", "refresh_token", "none"
+	AuthHeader     string `json:"auth_header,omitempty"`
+	Alias          string `json:"alias,omitempty"`
+	Website        string `json:"website,omitempty"`
+	Format         string `json:"format,omitempty"`
+	Executor       string `json:"executor,omitempty"`
+	APIKind        string `json:"api_kind,omitempty"`       // OpenAI-compatible URL/auth quirk profile
+	NeedsBaseURL   bool   `json:"needs_base_url,omitempty"` // caller must supply the resource endpoint
+	Credential     string `json:"credential,omitempty"`     // api_key, oauth, cookie, no-auth, cli
+	AudioBaseURL   string `json:"audio_base_url,omitempty"`
+	AudioFormat    string `json:"audio_format,omitempty"`
+	ImageBaseURL   string `json:"image_base_url,omitempty"`
+	ImageStatusURL string `json:"image_status_url,omitempty"`
+	ImageProURL    string `json:"image_pro_url,omitempty"`
+	ImageFormat    string `json:"image_format,omitempty"`
+	VideoBaseURL   string `json:"video_base_url,omitempty"`
+	VideoStatusURL string `json:"video_status_url,omitempty"`
+	VideoFormat    string `json:"video_format,omitempty"`
+	// Specialty endpoints: a provider may serve chat and also expose one or
+	// more of these families. Entries whose Type is one of the specialty types
+	// are reached only through that endpoint.
+	EmbeddingBaseURL     string   `json:"embedding_base_url,omitempty"`
+	EmbeddingAuthHeader  string   `json:"embedding_auth_header,omitempty"`
+	EmbeddingAuthType    string   `json:"embedding_auth_type,omitempty"`
+	EmbeddingFormat      string   `json:"embedding_format,omitempty"`
+	EmbeddingModels      []string `json:"embedding_models,omitempty"`
+	RerankBaseURL        string   `json:"rerank_base_url,omitempty"`
+	RerankAuthHeader     string   `json:"rerank_auth_header,omitempty"`
+	RerankAuthType       string   `json:"rerank_auth_type,omitempty"`
+	RerankFormat         string   `json:"rerank_format,omitempty"`
+	RerankModels         []string `json:"rerank_models,omitempty"`
+	ModerationBaseURL    string   `json:"moderation_base_url,omitempty"`
+	ModerationAuthHeader string   `json:"moderation_auth_header,omitempty"`
+	ModerationAuthType   string   `json:"moderation_auth_type,omitempty"`
+	ModerationFormat     string   `json:"moderation_format,omitempty"`
+	ModerationModels     []string `json:"moderation_models,omitempty"`
+	MusicBaseURL         string   `json:"music_base_url,omitempty"`
+	MusicStatusURL       string   `json:"music_status_url,omitempty"`
+	MusicFormat          string   `json:"music_format,omitempty"`
+	MusicModels          []string `json:"music_models,omitempty"`
+	OCRBaseURL           string   `json:"ocr_base_url,omitempty"`
+	OCRAuthHeader        string   `json:"ocr_auth_header,omitempty"`
+	OCRAuthType          string   `json:"ocr_auth_type,omitempty"`
+	OCRFormat            string   `json:"ocr_format,omitempty"`
+	OCRModels            []string `json:"ocr_models,omitempty"`
+	UpscaleBaseURL       string   `json:"upscale_base_url,omitempty"`
+	UpscaleFormat        string   `json:"upscale_format,omitempty"`
+	UpscaleModels        []string `json:"upscale_models,omitempty"`
+	// UnsupportedReason names the transport barrier for a rejected row.
+	UnsupportedReason string `json:"unsupported_reason,omitempty"`
+	// Per-family reason for a declared-but-not-executable specialty endpoint.
+	// A chat provider can be Compatible while one of its specialty endpoints is
+	// not, so the family states its own missing mechanism.
+	EmbeddingUnsupportedReason  string   `json:"embedding_unsupported_reason,omitempty"`
+	RerankUnsupportedReason     string   `json:"rerank_unsupported_reason,omitempty"`
+	ModerationUnsupportedReason string   `json:"moderation_unsupported_reason,omitempty"`
+	MusicUnsupportedReason      string   `json:"music_unsupported_reason,omitempty"`
+	OCRUnsupportedReason        string   `json:"ocr_unsupported_reason,omitempty"`
+	UpscaleUnsupportedReason    string   `json:"upscale_unsupported_reason,omitempty"`
+	Free                        bool     `json:"free,omitempty"`
+	Compatible                  bool     `json:"compatible"` // GoRoute can execute this provider today
+	Description                 string   `json:"description"`
+	Models                      []string `json:"models,omitempty"`
+}
+
+// nativeTypes are provider types with a dedicated adapter in pkg/providers.
+var nativeTypes = map[string]bool{
+	"openai": true, "mistral": true, "anthropic": true, "antigravity": true,
+	"kiro": true, "codex": true, "copilot": true, "cursor": true,
+	"openai-responses": true, "web-cookie": true, "audio": true, "search": true,
+	"image": true, "video": true, "embedding": true, "rerank": true,
+	"moderation": true, "music": true, "ocr": true, "upscale": true,
+	"gitlab": true, "bedrock": true,
+}
+
+// Supported reports whether GoRoute has an executor for this provider entry.
+func (e CatalogEntry) Supported() bool {
+	if !nativeTypes[e.Type] {
+		return false
+	}
+	// Some OpenAI-compatible surfaces have no fixed endpoint: OmniRoute itself
+	// requires the caller to supply the resource/deployment URL. They are
+	// executable once that URL is configured.
+	if e.NeedsBaseURL && (e.Type == "openai" || e.Type == "gitlab") {
+		return true
+	}
+	if e.Type == "search" {
+		return e.BaseURL != ""
+	}
+	if e.Type == "audio" {
+		return e.BaseURL != ""
+	}
+	if e.Type == "image" {
+		return e.ImageBaseURL != "" && ImageFormatSupported(e.ImageFormat)
+	}
+	if e.Type == "video" {
+		return e.VideoBaseURL != "" && VideoFormatSupported(e.VideoFormat)
+	}
+	if e.Type == "embedding" {
+		return e.EmbeddingBaseURL != "" && EmbeddingFormatSupported(e.EmbeddingFormat)
+	}
+	if e.Type == "rerank" {
+		return e.RerankBaseURL != "" && RerankFormatSupported(e.RerankFormat)
+	}
+	if e.Type == "moderation" {
+		return e.ModerationBaseURL != "" && ModerationFormatSupported(e.ModerationFormat)
+	}
+	if e.Type == "music" {
+		return e.MusicSupported()
+	}
+	if e.Type == "ocr" {
+		return e.OCRSupported()
+	}
+	if e.Type == "upscale" {
+		return e.UpscaleSupported()
+	}
+	if !strings.HasPrefix(e.BaseURL, "http://") && !strings.HasPrefix(e.BaseURL, "https://") {
+		// Native adapters carry their own endpoints.
+		return e.Type != "openai" && e.Type != "mistral" && e.Type != "openai-responses" && e.Type != "web-cookie"
+	}
+	return true
+}
+
+// specialtyRequirement names the exact mechanism a non-executable specialty
+// entry is missing, so the reason is actionable rather than a bare protocol name.
+func specialtyRequirement(family, format string) string {
+	return "an API key and support for the \"" + format + "\" " + family + " protocol (not implemented)"
+}
+
+// EmbeddingSupported reports whether the embeddings endpoint of this entry can
+// be executed today. A chat provider may be Compatible while its embedding
+// endpoint is not, so the family is reported separately.
+func (e CatalogEntry) EmbeddingSupported() bool {
+	return e.EmbeddingBaseURL != "" && EmbeddingFormatSupported(e.EmbeddingFormat)
+}
+
+// RerankSupported reports whether the rerank endpoint of this entry can be
+// executed today.
+func (e CatalogEntry) RerankSupported() bool {
+	return e.RerankBaseURL != "" && RerankFormatSupported(e.RerankFormat)
+}
+
+// ModerationSupported reports whether the moderation endpoint of this entry can
+// be executed today.
+func (e CatalogEntry) ModerationSupported() bool {
+	return e.ModerationBaseURL != "" && ModerationFormatSupported(e.ModerationFormat)
+}
+
+// MusicSupported reports whether /v1/music/generations can execute this entry's
+// declared music protocol. Music-only providers are reachable through this
+// family even when they have no chat endpoint.
+func (e CatalogEntry) MusicSupported() bool {
+	return e.MusicBaseURL != "" && MusicFormatSupported(e.MusicFormat)
+}
+
+// OCRSupported reports whether /v1/ocr can execute this entry's declared OCR
+// protocol. Azure Document Intelligence and Vertex DeepSeek OCR ship without a
+// registry base URL because the caller supplies the resource/deployment
+// endpoint; the family is executable once that endpoint is configured.
+func (e CatalogEntry) OCRSupported() bool {
+	return OCRFormatSupported(e.OCRFormat) && (e.OCRBaseURL != "" || OCRNeedsConfiguredBase(e.OCRFormat))
+}
+
+// UpscaleSupported reports whether /v1/images/upscale can execute this entry's
+// declared upscale protocol.
+func (e CatalogEntry) UpscaleSupported() bool {
+	return e.UpscaleBaseURL != "" && UpscaleFormatSupported(e.UpscaleFormat)
+}
+
+// CredentialRequirement describes what the user must supply before an
+// unsupported provider can be used.
+func (e CatalogEntry) CredentialRequirement() string {
+	if e.NeedsBaseURL && e.BaseURL == "" && e.Type != "image" && e.Type != "video" {
+		return "an API key plus a configured base URL (the upstream has no fixed endpoint)"
+	}
+	if e.Type == "image" && !ImageFormatSupported(e.ImageFormat) && !e.imageFamilyExecutable() {
+		return "an API key and support for the \"" + e.ImageFormat + "\" image protocol (not implemented)"
+	}
+	if e.Type == "video" && !VideoFormatSupported(e.VideoFormat) && !e.imageFamilyExecutable() {
+		return "an API key and support for the \"" + e.VideoFormat + "\" video protocol (not implemented)"
+	}
+	if !e.MusicSupported() && e.MusicFormat != "" && !e.Compatible {
+		return "support for the \"" + e.MusicFormat + "\" music protocol (not implemented)"
+	}
+	if e.Type == "embedding" && !EmbeddingFormatSupported(e.EmbeddingFormat) {
+		return specialtyRequirement("embedding", e.EmbeddingFormat)
+	}
+	if e.Type == "rerank" && !RerankFormatSupported(e.RerankFormat) {
+		return specialtyRequirement("rerank", e.RerankFormat)
+	}
+	if e.Type == "moderation" && !ModerationFormatSupported(e.ModerationFormat) {
+		return specialtyRequirement("moderation", e.ModerationFormat)
+	}
+	if e.Type == "music" && !e.MusicSupported() {
+		return specialtyRequirement("music", e.MusicFormat)
+	}
+	if e.Type == "ocr" && !e.OCRSupported() {
+		return specialtyRequirement("OCR", e.OCRFormat)
+	}
+	if e.Type == "upscale" && !e.UpscaleSupported() {
+		return specialtyRequirement("upscale", e.UpscaleFormat)
+	}
+	switch e.ID {
+	case "bedrock":
+		return "AWS credentials with SigV4 request signing"
+	case "azure-openai", "azure-ai":
+		return "an Azure API key plus its resource endpoint and deployment name"
+	case "vertex":
+		return "Google Cloud service-account credentials and a project/region"
+	case "oci":
+		return "OCI IAM credentials"
+	case "sap":
+		return "SAP AI Core credentials (client id/secret plus deployment id)"
+	case "watsonx":
+		return "IBM Cloud IAM credentials and a project id"
+	}
+	if e.Type == "web-cookie" && !strings.HasPrefix(e.BaseURL, "http") {
+		return "a browser session cookie and WebSocket transport (not implemented)"
+	}
+	switch e.Credential {
+	case "cookie":
+		return "a browser session cookie"
+	case "oauth":
+		return "an OAuth sign-in / access token"
+	case "cli":
+		return "the provider's CLI login (local process)"
+	case "none", "no-auth":
+		return "no credential — its format is not implemented"
+	default:
+		return "an API key and a reachable endpoint"
+	}
+}
+
+// imageFamilyExecutable reports whether one of the newer media families can
+// execute this entry, so a row whose declared image/video protocol is missing
+// is still not advertised as a broken reject when music/OCR/upscale works.
+func (e CatalogEntry) imageFamilyExecutable() bool {
+	return e.MusicSupported() || e.OCRSupported() || e.UpscaleSupported()
+}
+
+// All returns every provider definition, OmniRoute registry first, then any
+// curated-only entries. Generated entries win on ID collisions because they
+// carry the authoritative upstream API endpoint and auth header.
+func All() []CatalogEntry {
+	all := make([]CatalogEntry, 0, len(OmniRouteRegistry)+len(Registry))
+	seen := make(map[string]bool, len(OmniRouteRegistry)+len(Registry))
+	for _, e := range OmniRouteRegistry {
+		if seen[e.ID] {
+			continue
+		}
+		seen[e.ID] = true
+		all = append(all, e.normalize())
+	}
+	for _, e := range Registry {
+		if seen[e.ID] {
+			continue
+		}
+		seen[e.ID] = true
+		all = append(all, e.normalize())
+	}
+	return all
+}
+
+// normalize computes the derived compatibility flags and per-family reasons.
+func (e CatalogEntry) normalize() CatalogEntry {
+	e.Compatible = e.Compatible || e.Supported() || e.MusicSupported() || e.OCRSupported() || e.UpscaleSupported()
+	if e.EmbeddingBaseURL != "" && !e.EmbeddingSupported() {
+		e.EmbeddingUnsupportedReason = specialtyRequirement("embedding", e.EmbeddingFormat)
+	}
+	if e.RerankBaseURL != "" && !e.RerankSupported() {
+		e.RerankUnsupportedReason = specialtyRequirement("rerank", e.RerankFormat)
+	}
+	if e.ModerationBaseURL != "" && !e.ModerationSupported() {
+		e.ModerationUnsupportedReason = specialtyRequirement("moderation", e.ModerationFormat)
+	}
+	if e.MusicBaseURL != "" && !e.MusicSupported() {
+		e.MusicUnsupportedReason = specialtyRequirement("music", e.MusicFormat)
+	}
+	if e.OCRBaseURL != "" && !e.OCRSupported() {
+		e.OCRUnsupportedReason = specialtyRequirement("OCR", e.OCRFormat)
+	}
+	if e.UpscaleBaseURL != "" && !e.UpscaleSupported() {
+		e.UpscaleUnsupportedReason = specialtyRequirement("upscale", e.UpscaleFormat)
+	}
+	return e
 }
 
 var Registry = []CatalogEntry{
@@ -552,40 +835,55 @@ var Registry = []CatalogEntry{
 	},
 }
 
-// FindEntry looks up a provider preset by ID or name
-func FindEntry(query string) *CatalogEntry {
-	q := strings.ToLower(strings.TrimSpace(query))
-	for _, entry := range Registry {
-		if strings.ToLower(entry.ID) == q || strings.ToLower(entry.Name) == q {
-			return &entry
+// APIBaseURL returns the endpoint to use for a provider. A configured value is
+// kept unless it is the provider's marketing homepage (no path, same host as
+// the website), which is what earlier catalog versions saved by mistake.
+func APIBaseURL(id, configured string) string {
+	entry := FindEntry(id)
+	if entry == nil || entry.BaseURL == "" {
+		return configured
+	}
+	if configured == "" {
+		return entry.BaseURL
+	}
+	saved, err := url.Parse(configured)
+	if err != nil || (saved.Path != "" && saved.Path != "/") {
+		return configured
+	}
+	if entry.Website != "" {
+		if site, err := url.Parse(entry.Website); err == nil && strings.EqualFold(saved.Host, site.Host) {
+			return entry.BaseURL
 		}
 	}
-	for _, entry := range OmniRouteRegistry {
-		if strings.ToLower(entry.ID) == q || strings.ToLower(entry.Name) == q {
-			return &entry
+	return configured
+}
+
+// FindEntry looks up a provider preset by ID, alias or name.
+func FindEntry(query string) *CatalogEntry {
+	q := strings.ToLower(strings.TrimSpace(query))
+	all := All()
+	for i := range all {
+		if strings.ToLower(all[i].ID) == q || strings.ToLower(all[i].Alias) == q || strings.ToLower(all[i].Name) == q {
+			return &all[i]
 		}
 	}
 	return nil
 }
 
-// Search returns entries matching a keyword
+// Search returns entries matching a keyword, de-duplicated by ID.
 func Search(keyword string) []CatalogEntry {
-	all := append(Registry, OmniRouteRegistry...)
+	all := All()
 	if keyword == "" {
 		return all
 	}
 	q := strings.ToLower(keyword)
 	var matches []CatalogEntry
-	seen := make(map[string]bool)
 	for _, entry := range all {
-		if seen[entry.ID] {
-			continue
-		}
 		if strings.Contains(strings.ToLower(entry.ID), q) ||
 			strings.Contains(strings.ToLower(entry.Name), q) ||
 			strings.Contains(strings.ToLower(entry.Description), q) ||
-			strings.Contains(strings.ToLower(entry.Category), q) {
-			seen[entry.ID] = true
+			strings.Contains(strings.ToLower(entry.Category), q) ||
+			strings.Contains(strings.ToLower(entry.Alias), q) {
 			matches = append(matches, entry)
 		}
 	}

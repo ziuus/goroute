@@ -35,23 +35,28 @@ import (
 	"github.com/ziuus/goroute/pkg/oauth"
 	"github.com/ziuus/goroute/pkg/pool"
 	"github.com/ziuus/goroute/pkg/providers"
+	"github.com/ziuus/goroute/pkg/providers/anthropic"
 	"github.com/ziuus/goroute/pkg/providers/antigravity"
+	"github.com/ziuus/goroute/pkg/providers/bedrock"
 	"github.com/ziuus/goroute/pkg/providers/codex"
 	"github.com/ziuus/goroute/pkg/providers/copilot"
 	"github.com/ziuus/goroute/pkg/providers/cursor"
+	"github.com/ziuus/goroute/pkg/providers/gitlab"
 	"github.com/ziuus/goroute/pkg/providers/kiro"
 	"github.com/ziuus/goroute/pkg/providers/mistral"
 	"github.com/ziuus/goroute/pkg/providers/openai"
+	"github.com/ziuus/goroute/pkg/providers/responses"
+	"github.com/ziuus/goroute/pkg/providers/webcookie"
 	"github.com/ziuus/goroute/pkg/quota"
-	"github.com/ziuus/goroute/pkg/tokens"
 	"github.com/ziuus/goroute/pkg/resilience"
 	"github.com/ziuus/goroute/pkg/router"
 	"github.com/ziuus/goroute/pkg/rtk"
 	"github.com/ziuus/goroute/pkg/storage"
-	"github.com/ziuus/goroute/pkg/webhooks"
 	"github.com/ziuus/goroute/pkg/store"
 	"github.com/ziuus/goroute/pkg/sync"
+	"github.com/ziuus/goroute/pkg/tokens"
 	"github.com/ziuus/goroute/pkg/tunnel"
+	"github.com/ziuus/goroute/pkg/webhooks"
 	"github.com/ziuus/goroute/web"
 )
 
@@ -319,6 +324,12 @@ func (s *Server) setupRoutes() {
 	s.mux.Post("/v1/embeddings", s.handleEmbeddings)
 	s.mux.Post("/v1/images/generations", s.handleImageGenerations)
 	s.mux.Post("/v1/images/edits", s.handleImageEdits)
+	s.mux.Post("/v1/images/upscale", s.handleImageUpscale)
+	s.mux.Post("/v1/videos/generations", s.handleVideoGenerations)
+	s.mux.Post("/v1/music/generations", s.handleMusicGenerations)
+	s.mux.Post("/v1/ocr", s.handleOCR)
+	s.mux.Post("/v1/sound-generation", s.handleSoundGeneration)
+	s.mux.Get("/v1/voices", s.handleVoices)
 	s.mux.Post("/v1/audio/speech", s.handleAudioSpeech)
 	s.mux.Post("/v1/audio/transcriptions", s.handleAudioTranscriptions)
 	s.mux.Post("/v1/audio/translations", s.handleAudioTranslations)
@@ -1167,18 +1178,53 @@ func (s *Server) handleDiscoveryScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	entry := catalog.FindEntry(body.ProviderID)
+	if entry == nil {
+		http.Error(w, "unknown provider: "+body.ProviderID, http.StatusNotFound)
+		return
+	}
+	if entry.BaseURL == "" {
+		http.Error(w, "provider has no HTTP endpoint to scan", http.StatusBadRequest)
+		return
+	}
+
+	// Probe the provider's declared endpoint. Nothing is invented: reachability,
+	// models and notes all come from the catalog entry and the live response.
+	endpoint := strings.TrimSuffix(entry.BaseURL, "/") + "/models"
+	status := "unreachable"
+	feasibility := 0
+	notes := ""
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if probeReq, pErr := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil); pErr != nil {
+		notes = pErr.Error()
+	} else {
+		resp, dErr := (&http.Client{Timeout: 5 * time.Second}).Do(probeReq)
+		if dErr != nil {
+			notes = dErr.Error()
+		} else {
+			resp.Body.Close()
+			notes = fmt.Sprintf("%s returned HTTP %d", endpoint, resp.StatusCode)
+			// 2xx/4xx means the host is reachable; auth errors are expected
+			// without credentials. 5xx and transport errors are not.
+			if resp.StatusCode < 500 {
+				status = "verified"
+				feasibility = 100
+			}
+		}
+	}
+
 	store := storage.GetDiscoveryStore()
-	// Scan provider dynamically against active catalog
 	rec, err := store.RecordDiscovery(storage.DiscoveryRecord{
-		ProviderID:  body.ProviderID,
-		Method:      "public_api",
-		Endpoint:    fmt.Sprintf("https://api.%s.com/v1", body.ProviderID),
-		AuthType:    "api_key",
-		Models:      []string{fmt.Sprintf("%s-standard", body.ProviderID)},
-		Feasibility: 85,
+		ProviderID:  entry.ID,
+		Method:      "http_probe",
+		Endpoint:    entry.BaseURL,
+		AuthType:    entry.AuthType,
+		Models:      entry.Models,
+		Feasibility: feasibility,
 		RiskLevel:   "low",
-		Status:      "verified",
-		Notes:       "Auto-scanned and validated against catalog endpoints",
+		Status:      status,
+		Notes:       notes,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1641,6 +1687,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if models == nil {
+		models = []providers.ModelInfo{}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -1946,24 +1995,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	w.Write(respBytes)
 }
 
-func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
-	var embReq providers.EmbeddingRequest
-	if err := json.NewDecoder(r.Body).Decode(&embReq); err != nil {
-		http.Error(w, "invalid request json: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	resp, err := s.router.ExecuteEmbeddings(r.Context(), &embReq)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(resp)
-}
-
 func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
@@ -2251,6 +2282,24 @@ func (s *Server) handleAddProvider(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "provider id required", http.StatusBadRequest)
 		return
 	}
+	// Fill unspecified fields from the provider catalog so adding a known
+	// provider only needs an ID and a key.
+	if entry := catalog.FindEntry(req.ID); entry != nil {
+		if !entry.Compatible {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"error": fmt.Sprintf("provider %q is not executable yet: requires %s (upstream format %q, executor %q)", entry.ID, entry.CredentialRequirement(), entry.Format, entry.Executor),
+			})
+			return
+		}
+		if req.Type == "" || req.Type == "openai" {
+			req.Type = entry.Type
+		}
+		if req.BaseURL == "" {
+			req.BaseURL = entry.BaseURL
+		}
+	}
 	if req.Type == "" {
 		req.Type = "openai"
 	}
@@ -2259,6 +2308,9 @@ func (s *Server) handleAddProvider(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+	} else if req.Type == "openai" || req.Type == "mistral" || req.Type == "gemini" {
+		http.Error(w, "base_url is required: no catalog endpoint is known for "+req.ID, http.StatusBadRequest)
+		return
 	}
 
 	home, _ := os.UserHomeDir()
@@ -4123,7 +4175,7 @@ func (s *Server) Reload() error {
 
 	for _, pCfg := range cfg.Providers {
 		switch pCfg.Type {
-		case "openai", "mistral":
+		case "openai", "mistral", "gemini":
 			var keys []string
 			for _, a := range pCfg.Accounts {
 				if a.APIKey != "" {
@@ -4146,11 +4198,9 @@ func (s *Server) Reload() error {
 				keys = append(keys, pCfg.APIKey)
 				pool.GlobalPool.RegisterAccount("pool1", pCfg.ID, pCfg.ID+"-primary", 1.0)
 			}
-			baseURL := pCfg.BaseURL
+			baseURL := catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL)
 			if baseURL == "" {
-				if entry := catalog.FindEntry(pCfg.ID); entry != nil && entry.BaseURL != "" {
-					baseURL = entry.BaseURL
-				} else if pCfg.ID == "agentrouter" {
+				if pCfg.ID == "agentrouter" {
 					baseURL = "https://api.agentrouter.org/v1"
 				} else if pCfg.ID == "xkiro" {
 					baseURL = "https://api.xkiro.com/v1"
@@ -4163,10 +4213,22 @@ func (s *Server) Reload() error {
 				SetAccountKey(string, string)
 				SetStrategy(string)
 			}
+			authHeader := "bearer"
+			apiKind := ""
+			if entry := catalog.FindEntry(pCfg.ID); entry != nil {
+				if entry.AuthHeader != "" {
+					authHeader = entry.AuthHeader
+				}
+				apiKind = entry.APIKind
+				if entry.NeedsBaseURL && baseURL == "" {
+					log.Printf("[GoRoute] provider %q requires a configured base_url (%s); skipped until one is set", pCfg.ID, entry.Description)
+					continue
+				}
+			}
 			if pCfg.Type == "mistral" {
 				prov = mistral.NewProviderWithKeys(pCfg.ID, baseURL, keys, pCfg.Headers)
 			} else {
-				prov = openai.NewProviderWithKeys(pCfg.ID, baseURL, keys, pCfg.Headers)
+				prov = openai.NewProviderWithKind(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader, apiKind)
 			}
 			for _, a := range pCfg.Accounts {
 				if a.APIKey != "" {
@@ -4359,6 +4421,97 @@ func (s *Server) Reload() error {
 			}
 			prov := cursor.NewProvider(pCfg.ID, accounts)
 			s.router.RegisterProvider(prov)
+		case "openai-responses", "web-cookie":
+			var keys []string
+			for _, a := range pCfg.Accounts {
+				if a.APIKey != "" {
+					keys = append(keys, a.APIKey)
+				} else if a.AccessToken != "" {
+					keys = append(keys, a.AccessToken)
+				}
+			}
+			if pCfg.APIKey != "" {
+				keys = append(keys, pCfg.APIKey)
+			}
+			entry := catalog.FindEntry(pCfg.ID)
+			baseURL := catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL)
+			authHeader := "bearer"
+			if entry != nil && entry.AuthHeader != "" {
+				authHeader = entry.AuthHeader
+			}
+			if baseURL == "" {
+				log.Printf("[GoRoute] provider %q has type %q but no endpoint; skipped", pCfg.ID, pCfg.Type)
+				continue
+			}
+			if pCfg.Type == "openai-responses" {
+				s.router.RegisterProvider(responses.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader))
+			} else {
+				s.router.RegisterProvider(webcookie.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader))
+			}
+		case "gitlab":
+			var keys []string
+			for _, a := range pCfg.Accounts {
+				if a.APIKey != "" {
+					keys = append(keys, a.APIKey)
+				} else if a.AccessToken != "" {
+					keys = append(keys, a.AccessToken)
+				}
+			}
+			if pCfg.APIKey != "" {
+				keys = append(keys, pCfg.APIKey)
+			}
+			baseURL := catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL)
+			if baseURL == "" {
+				baseURL = "https://gitlab.com/api/v4/code_suggestions"
+			}
+			s.router.RegisterProvider(gitlab.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers))
+		case "bedrock":
+			var keys []string
+			for _, a := range pCfg.Accounts {
+				if a.APIKey != "" {
+					keys = append(keys, a.APIKey)
+				} else if a.AccessToken != "" {
+					keys = append(keys, a.AccessToken)
+				}
+			}
+			if pCfg.APIKey != "" {
+				keys = append(keys, pCfg.APIKey)
+			}
+			// Bedrock's endpoint is regional, not fixed: an empty base_url means
+			// bedrock-runtime.<region>.amazonaws.com, resolved per request from
+			// the credential's region or the configured endpoint.
+			s.router.RegisterProvider(bedrock.NewProvider(pCfg.ID, pCfg.BaseURL, keys, pCfg.Headers))
+		case "anthropic":
+			var keys []string
+			for _, a := range pCfg.Accounts {
+				if a.APIKey != "" {
+					keys = append(keys, a.APIKey)
+				}
+			}
+			if pCfg.APIKey != "" {
+				keys = append(keys, pCfg.APIKey)
+			}
+			baseURL := catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL)
+			if baseURL == "" {
+				baseURL = "https://api.anthropic.com/v1"
+			}
+			prov := anthropic.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers)
+			if pCfg.Strategy != "" {
+				prov.SetStrategy(pCfg.Strategy)
+			}
+			s.router.RegisterProvider(prov)
+		case "search", "audio", "image", "video", "embedding", "rerank", "moderation":
+			// Configured web-search / audio / media / specialty providers are
+			// consumed by their dedicated endpoints, not the chat router.
+			continue
+		default:
+			// Unknown types are not silently registered. Report exactly what is
+			// missing instead of leaving a provider that can never answer.
+			if entry := catalog.FindEntry(pCfg.ID); entry != nil && !entry.Compatible {
+				log.Printf("[GoRoute] provider %q uses unsupported format %q; configure it through a compatible gateway instead", pCfg.ID, entry.Format)
+			} else {
+				log.Printf("[GoRoute] provider %q has unknown type %q", pCfg.ID, pCfg.Type)
+			}
 		}
 	}
 
@@ -4736,6 +4889,8 @@ func (s *Server) handleUsageAnalytics(w http.ResponseWriter, r *http.Request) {
 	logs := GetRecentLogs()
 	totalReqs := len(logs)
 	totalTokens := 0
+	promptTokens := 0
+	completionTokens := 0
 	totalDuration := int64(0)
 	errorsCount := 0
 	byModel := make(map[string]int)
@@ -4743,11 +4898,15 @@ func (s *Server) handleUsageAnalytics(w http.ResponseWriter, r *http.Request) {
 	errorBreakdown := make(map[string]int)
 
 	for _, l := range logs {
+		// Only report usage the upstream actually returned. Requests without
+		// usage contribute zero rather than an invented estimate.
 		tok := l.Tokens
 		if tok == 0 {
-			tok = 60
+			tok = l.InputTokens + l.OutputTokens
 		}
 		totalTokens += tok
+		promptTokens += l.InputTokens
+		completionTokens += l.OutputTokens
 		totalDuration += l.DurationMs
 		if l.StatusCode >= 400 || l.Error != "" {
 			errorsCount++
@@ -4771,10 +4930,10 @@ func (s *Server) handleUsageAnalytics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	summary := map[string]interface{}{
-		"totalRequests":   totalReqs,
+		"totalRequests":    totalReqs,
 		"totalTokens":      totalTokens,
-		"promptTokens":     int(float64(totalTokens) * 0.7),
-		"completionTokens": int(float64(totalTokens) * 0.3),
+		"promptTokens":     promptTokens,
+		"completionTokens": completionTokens,
 		"totalCost":        0.0,
 		"cacheHitRate":     0.0,
 		"avgLatency":       avgLatency,
@@ -5444,11 +5603,11 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	memMB := fmt.Sprintf("%.1f MB", float64(m.Alloc)/(1024*1024))
 
 	type Node struct {
-		ID       string                 `json:"id"`
-		Label    string                 `json:"label"`
-		Type     string                 `json:"type"`   // "gateway", "provider", "combo"
-		Status   string                 `json:"status"` // "active", "cooldown", "warning"
-		Details  map[string]interface{} `json:"details,omitempty"`
+		ID      string                 `json:"id"`
+		Label   string                 `json:"label"`
+		Type    string                 `json:"type"`   // "gateway", "provider", "combo"
+		Status  string                 `json:"status"` // "active", "cooldown", "warning"
+		Details map[string]interface{} `json:"details,omitempty"`
 	}
 	type Link struct {
 		Source string `json:"source"`
@@ -6458,12 +6617,3 @@ func (s *Server) handleRunChaos(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 }
-
-
-
-
-
-
-
-
-

@@ -17,8 +17,8 @@ import (
 
 type mockAnthropicProvider struct{}
 
-func (m *mockAnthropicProvider) ID() string   { return "mock" }
-func (m *mockAnthropicProvider) Type() string { return "openai" }
+func (m *mockAnthropicProvider) ID() string      { return "mock" }
+func (m *mockAnthropicProvider) Type() string    { return "openai" }
 func (m *mockAnthropicProvider) IsHealthy() bool { return true }
 func (m *mockAnthropicProvider) Models(ctx context.Context) ([]providers.ModelInfo, error) {
 	return []providers.ModelInfo{{ID: "claude-3-7-sonnet"}}, nil
@@ -153,9 +153,9 @@ func TestAnthropicToolTranslation(t *testing.T) {
 			Role: "user",
 			Content: []interface{}{
 				map[string]interface{}{
-					"type":         "tool_result",
+					"type":        "tool_result",
 					"tool_use_id": "toolu_01",
-					"content":      "router.go found",
+					"content":     "router.go found",
 				},
 			},
 		},

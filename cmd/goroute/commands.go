@@ -15,22 +15,27 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spf13/cobra"
 	"github.com/ziuus/goroute/pkg/catalog"
 	"github.com/ziuus/goroute/pkg/config"
 	"github.com/ziuus/goroute/pkg/providers"
+	"github.com/ziuus/goroute/pkg/providers/anthropic"
 	"github.com/ziuus/goroute/pkg/providers/antigravity"
+	"github.com/ziuus/goroute/pkg/providers/bedrock"
 	"github.com/ziuus/goroute/pkg/providers/codex"
 	"github.com/ziuus/goroute/pkg/providers/copilot"
 	"github.com/ziuus/goroute/pkg/providers/cursor"
+	"github.com/ziuus/goroute/pkg/providers/gitlab"
 	"github.com/ziuus/goroute/pkg/providers/kiro"
 	"github.com/ziuus/goroute/pkg/providers/mistral"
 	"github.com/ziuus/goroute/pkg/providers/openai"
+	"github.com/ziuus/goroute/pkg/providers/responses"
+	"github.com/ziuus/goroute/pkg/providers/webcookie"
 	"github.com/ziuus/goroute/pkg/proxy"
 	"github.com/ziuus/goroute/pkg/quota"
 	"github.com/ziuus/goroute/pkg/router"
 	"github.com/ziuus/goroute/pkg/store"
 	"github.com/ziuus/goroute/pkg/sync"
-	"github.com/spf13/cobra"
 )
 
 func init() {
@@ -54,11 +59,9 @@ func newAPIKeyProvider(pCfg config.ProviderConfig) providers.Provider {
 		keys = append(keys, pCfg.APIKey)
 	}
 
-	baseURL := pCfg.BaseURL
+	baseURL := catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL)
 	if baseURL == "" {
-		if entry := catalog.FindEntry(pCfg.ID); entry != nil && entry.BaseURL != "" {
-			baseURL = entry.BaseURL
-		} else if pCfg.ID == "agentrouter" {
+		if pCfg.ID == "agentrouter" {
 			baseURL = "https://api.agentrouter.org/v1"
 		} else if pCfg.ID == "xkiro" {
 			baseURL = "https://api.xkiro.com/v1"
@@ -71,10 +74,35 @@ func newAPIKeyProvider(pCfg config.ProviderConfig) providers.Provider {
 		providers.Provider
 		SetAccountKey(string, string)
 	}
-	if pCfg.Type == "mistral" {
+	authHeader := "bearer"
+	apiKind := ""
+	if entry := catalog.FindEntry(pCfg.ID); entry != nil {
+		if entry.AuthHeader != "" {
+			authHeader = entry.AuthHeader
+		}
+		apiKind = entry.APIKind
+	}
+	switch pCfg.Type {
+	case "mistral":
 		provider = mistral.NewProviderWithKeys(pCfg.ID, baseURL, keys, pCfg.Headers)
-	} else {
-		provider = openai.NewProviderWithKeys(pCfg.ID, baseURL, keys, pCfg.Headers)
+	case "gitlab":
+		if baseURL == "" {
+			baseURL = "https://gitlab.com/api/v4/code_suggestions"
+		}
+		provider = gitlab.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers)
+	case "bedrock":
+		provider = bedrock.NewProvider(pCfg.ID, pCfg.BaseURL, keys, pCfg.Headers)
+	case "openai-responses":
+		provider = responses.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader)
+	case "web-cookie":
+		provider = webcookie.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader)
+	case "anthropic":
+		if baseURL == "" {
+			baseURL = "https://api.anthropic.com/v1"
+		}
+		provider = anthropic.NewProvider(pCfg.ID, baseURL, keys, pCfg.Headers)
+	default:
+		provider = openai.NewProviderWithKind(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader, apiKind)
 	}
 	for _, account := range pCfg.Accounts {
 		if account.APIKey != "" {
@@ -238,10 +266,9 @@ func NewServeCmd() *cobra.Command {
 
 			addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
 
-			// Web dashboard is OFF by default.
-			// It is only activated if explicitly enabled via --dashboard / --web flag,
-			// GOROUTE_ENABLE_DASHBOARD=1 environment variable, or enable_dashboard: true in config.
-			dashboardActive := false
+			// Web dashboard is ON by default so the gateway is usable on first run.
+			// Disable it with --no-dashboard, GOROUTE_NO_DASHBOARD=1, or disable_dashboard: true.
+			dashboardActive := true
 			if enableDashboard {
 				dashboardActive = true
 			} else if os.Getenv("GOROUTE_ENABLE_DASHBOARD") == "1" || os.Getenv("GOROUTE_ENABLE_DASHBOARD") == "true" {
@@ -254,7 +281,7 @@ func NewServeCmd() *cobra.Command {
 			}
 
 			if !dashboardActive {
-				fmt.Printf("⚡ GoRoute starting on http://%s (Headless mode, web dashboard OFF by default)\n", addr)
+				fmt.Printf("⚡ GoRoute starting on http://%s (Headless mode, web dashboard disabled)\n", addr)
 			} else {
 				fmt.Printf("⚡ GoRoute starting on http://%s\n", addr)
 				fmt.Printf("   Dashboard available at:    http://%s/\n", addr)
@@ -285,7 +312,7 @@ func NewServeCmd() *cobra.Command {
 
 	cmd.Flags().IntVarP(&port, "port", "p", 8128, "Port to listen on")
 	cmd.Flags().StringVarP(&cfgPath, "config", "c", "", "Config file path")
-	cmd.Flags().BoolVar(&enableDashboard, "dashboard", false, "Enable the embedded web dashboard (default: disabled)")
+	cmd.Flags().BoolVar(&enableDashboard, "dashboard", false, "Enable the embedded web dashboard (default: enabled)")
 	cmd.Flags().BoolVar(&enableDashboard, "web", false, "Alias for --dashboard")
 	cmd.Flags().BoolVar(&noDashboard, "no-dashboard", false, "Explicitly disable the web dashboard")
 	return cmd

@@ -25,6 +25,8 @@ type Provider struct {
 	strategy    string
 	counter     uint64
 	headers     map[string]string
+	authHeader  string
+	apiKind     string
 	client      *http.Client
 	mu          sync.RWMutex
 }
@@ -69,9 +71,26 @@ func NewProvider(id, baseURL, apiKey string, headers map[string]string) *Provide
 }
 
 func NewProviderWithKeys(id, baseURL string, apiKeys []string, headers map[string]string) *Provider {
+	return NewProviderWithOptions(id, baseURL, apiKeys, headers, "bearer")
+}
+
+// NewProviderWithOptions builds an OpenAI-compatible provider with an explicit
+// upstream auth header (bearer, x-api-key, x-goog-api-key, none, ...).
+func NewProviderWithOptions(id, baseURL string, apiKeys []string, headers map[string]string, authHeader string) *Provider {
+	return NewProviderWithKind(id, baseURL, apiKeys, headers, authHeader, "")
+}
+
+// NewProviderWithKind adds the provider's API kind, which selects the upstream
+// URL normalizer for providers whose chat path differs from <base>/chat/completions
+// (Azure deployments, DataRobot LLM Gateway, SAP AI Core, watsonx, OCI, Vertex).
+func NewProviderWithKind(id, baseURL string, apiKeys []string, headers map[string]string, authHeader, apiKind string) *Provider {
 	baseURL = strings.TrimSuffix(baseURL, "/")
 	if headers == nil {
 		headers = make(map[string]string)
+	}
+	authHeader = strings.ToLower(strings.TrimSpace(authHeader))
+	if authHeader == "" {
+		authHeader = "bearer"
 	}
 	if id == "agentrouter" {
 		if _, ok := headers["User-Agent"]; !ok {
@@ -87,6 +106,8 @@ func NewProviderWithKeys(id, baseURL string, apiKeys []string, headers map[strin
 		apiKeys:     apiKeys,
 		accountKeys: make(map[string]string),
 		headers:     headers,
+		authHeader:  authHeader,
+		apiKind:     strings.ToLower(strings.TrimSpace(apiKind)),
 		client: &http.Client{
 			Transport: &http.Transport{
 				ResponseHeaderTimeout: 300 * time.Second,
@@ -119,6 +140,22 @@ func (p *Provider) nextKey() string {
 
 func (p *Provider) ID() string {
 	return p.id
+}
+
+// applyAuth sets the upstream credential using the provider's declared header.
+func (p *Provider) applyAuth(req *http.Request, key string) {
+	if key == "" || p.authHeader == "none" {
+		return
+	}
+	switch p.authHeader {
+	case "bearer", "authorization":
+		req.Header.Set("Authorization", "Bearer "+key)
+	case "authorization-key", "key":
+		// Clarifai (and similar PAT surfaces) expect `Authorization: Key <token>`.
+		req.Header.Set("Authorization", "Key "+key)
+	default:
+		req.Header.Set(p.authHeader, key)
+	}
 }
 
 func (p *Provider) Type() string {
@@ -282,7 +319,10 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *providers.ChatReques
 		return nil, false, 0, fmt.Errorf("marshal request: %w", err)
 	}
 
-	url := p.baseURL + "/chat/completions"
+	endpoint, extraHeaders, err := ChatEndpoint(p.apiKind, p.baseURL, req.Model)
+	if err != nil {
+		return nil, false, http.StatusBadRequest, err
+	}
 
 	p.mu.RLock()
 	keyCount := len(p.apiKeys)
@@ -298,14 +338,15 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *providers.ChatReques
 
 	for i := 0; i < attempts; i++ {
 		key := p.nextKey()
-		httpReq, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(payload))
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(payload))
 		if err != nil {
 			return nil, false, 0, fmt.Errorf("create request: %w", err)
 		}
 
 		httpReq.Header.Set("Content-Type", "application/json")
-		if key != "" {
-			httpReq.Header.Set("Authorization", "Bearer "+key)
+		p.applyAuth(httpReq, key)
+		for k, v := range extraHeaders {
+			httpReq.Header.Set(k, v)
 		}
 		for k, v := range p.headers {
 			httpReq.Header.Set(k, v)
@@ -398,14 +439,17 @@ func (p *Provider) AnthropicMessages(ctx context.Context, body []byte, incomingH
 }
 
 func (p *Provider) Models(ctx context.Context) ([]providers.ModelInfo, error) {
-	url := p.baseURL + "/models"
-	httpReq, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	endpoint, err := ModelsEndpoint(p.apiKind, p.baseURL)
+	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
 
 	if key := p.nextKey(); key != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+key)
+		p.applyAuth(httpReq, key)
 	}
 	for k, v := range p.headers {
 		httpReq.Header.Set(k, v)
@@ -445,7 +489,7 @@ func (p *Provider) Embeddings(ctx context.Context, req *providers.EmbeddingReque
 
 	httpReq.Header.Set("Content-Type", "application/json")
 	if key := p.nextKey(); key != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+key)
+		p.applyAuth(httpReq, key)
 	}
 
 	resp, err := p.client.Do(httpReq)
