@@ -439,8 +439,8 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 	if entries != 416 {
 		t.Errorf("OmniRoute registry has %d rows, want 416", entries)
 	}
-	if executable < 410 {
-		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 410", executable, entries)
+	if executable < 414 {
+		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 414", executable, entries)
 	}
 	for _, id := range []string{"typesafe"} {
 		e := FindEntry(id)

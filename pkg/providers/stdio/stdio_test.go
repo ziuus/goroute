@@ -200,3 +200,70 @@ func TestStdioReapsChild(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// Devin CLI runs the ACP session: initialize, session/new, then the prompt in
+// one text block, and the agent_message_chunk updates become the answer.
+func TestDevinCLIAcpSession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture is a POSIX shell script")
+	}
+	log := filepath.Join(t.TempDir(), "acp.log")
+	cfg := Config{ID: "devin-cli", Command: "testdata/fakebins/fake-acp.sh", Env: []string{"FAKE_LOG=" + log}}
+	body, stream, status, err := New(cfg).ChatCompletion(context.Background(), userRequest(false))
+	if err != nil || status != 200 || stream {
+		t.Fatalf("status=%d stream=%v err=%v", status, stream, err)
+	}
+	defer body.Close()
+	raw, _ := io.ReadAll(body)
+
+	lines, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatalf("request log: %v", err)
+	}
+	frames := strings.Split(strings.TrimSpace(string(lines)), "\n")
+	if len(frames) != 3 {
+		t.Fatalf("sent %d frames: %q", len(frames), lines)
+	}
+	for index, method := range []string{"initialize", "session/new", "session/prompt"} {
+		var sent struct {
+			JSONRPC string                 `json:"jsonrpc"`
+			Method  string                 `json:"method"`
+			Params  map[string]interface{} `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(frames[index]), &sent); err != nil {
+			t.Fatalf("frame %d %q: %v", index, frames[index], err)
+		}
+		if sent.JSONRPC != "2.0" || sent.Method != method {
+			t.Errorf("frame %d = %s", index, frames[index])
+		}
+		if method == "session/prompt" {
+			if sent.Params["sessionId"] != "sess-1" {
+				t.Errorf("sessionId = %v", sent.Params["sessionId"])
+			}
+			blocks, _ := sent.Params["prompt"].([]interface{})
+			if len(blocks) != 1 {
+				t.Fatalf("prompt blocks = %v", sent.Params["prompt"])
+			}
+			block, _ := blocks[0].(map[string]interface{})
+			if block["type"] != "text" || block["text"] != "hi" {
+				t.Errorf("prompt block = %v", block)
+			}
+		}
+	}
+	if !strings.Contains(string(raw), `"content":"ACP"`) {
+		t.Errorf("completion = %s", raw)
+	}
+}
+
+// An ACP error frame surfaces as the typed ErrorFrame.
+func TestDevinCLIAcpErrorFrame(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture is a POSIX shell script")
+	}
+	cfg := Config{ID: "devin-cli-agentic", Command: "testdata/fakebins/fake-acp.sh", Env: []string{"FAKE_MODE=error"}}
+	_, _, _, err := New(cfg).ChatCompletion(context.Background(), userRequest(false))
+	var frame *ErrorFrame
+	if !errors.As(err, &frame) || frame.Message != "no session" {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -39,10 +39,12 @@ type Transport struct {
 
 // transports are the documented stdio entry points of each supported tool.
 var transports = map[string]Transport{
-	"auggie":           {Command: "auggie", Args: []string{"app-server", "--stdio"}},
-	"codex-app-server": {Command: "codex", Args: []string{"app-server", "--stdio"}},
-	"minimax-code":     {Command: "minimax", Args: []string{"code", "--stdio"}},
-	"zcode":            {Command: "zcode", Args: []string{"app-server", "--stdio"}},
+	"auggie":            {Command: "auggie", Args: []string{"app-server", "--stdio"}},
+	"codex-app-server":  {Command: "codex", Args: []string{"app-server", "--stdio"}},
+	"minimax-code":      {Command: "minimax", Args: []string{"code", "--stdio"}},
+	"zcode":             {Command: "zcode", Args: []string{"app-server", "--stdio"}},
+	"devin-cli":         {Command: "devin", Args: []string{"acp", "--agent-type", "summarizer"}},
+	"devin-cli-agentic": {Command: "devin", Args: []string{"acp", "--agent-type", "summarizer"}},
 }
 
 // ErrBinaryMissing marks the actionable "install the CLI" failure.
@@ -146,6 +148,10 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *providers.ChatReques
 		}
 		_ = command.Wait()
 	}()
+
+	if strings.HasPrefix(p.cfg.ID, "devin-cli") {
+		return p.acpTurn(ctx, req, stdin, stdout)
+	}
 
 	id := atomic.AddInt64(&p.nextID, 1)
 	request := map[string]interface{}{

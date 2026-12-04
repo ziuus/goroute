@@ -4499,7 +4499,7 @@ func (s *Server) Reload() error {
 			if len(keys) > 0 {
 				token = keys[0]
 			}
-			s.router.RegisterProvider(tasks.New(tasks.Config{ID: pCfg.ID, BaseURL: catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL), Token: token}))
+			s.router.RegisterProvider(tasks.New(tasks.Config{ID: pCfg.ID, BaseURL: catalog.APIBaseURL(pCfg.ID, pCfg.BaseURL), Token: token, ClientID: pCfg.Headers["x-api-key"]}))
 		case "stdio":
 			s.router.RegisterProvider(stdio.New(stdio.Config{ID: pCfg.ID}))
 		case "gitlab":

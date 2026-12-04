@@ -88,6 +88,11 @@ OPENAI_PROFILES = {
                   format="task"),
     "poe-web": dict(base="https://www.poe.com", auth="cookie", type="poe", format="poe"),
     "zed": dict(base="https://cloud.zed.dev", auth="bearer", type="zed", format="zed"),
+    "adobe-firefly": dict(base="https://firefly-3p.ff.adobe.io", auth="bearer", type="task",
+                          format="task"),
+    "devin-cli": dict(base="devin://acp/stdio", auth="none", type="stdio", format="stdio"),
+    "devin-cli-agentic": dict(base="devin://acp/stdio", auth="none", type="stdio", format="stdio"),
+    "renderhour": dict(base="https://renderhour.com", auth="bearer", type="task", format="task"),
     "clarifai": dict(base="https://api.clarifai.com/v2/ext/openai/v1", auth="authorization-key"),
     "cliproxyapi": dict(base="http://127.0.0.1:8317/v1", auth="bearer"),
     "datarobot": dict(base="https://app.datarobot.com", kind="datarobot", auth="bearer"),
@@ -123,11 +128,7 @@ OPENAI_PROFILES = {
 # Rows OmniRoute never executes; the reason states the observable behaviour.
 UNSUPPORTED_REASONS = {
     "typesafe": "OmniRoute uses TypeSafe only for System One (Jev) combo evaluation; it is not a chat API, so there is no chat route to implement.",
-    "adobe-firefly": "Adobe Firefly media generation runs on a web-session ARP/JWT handshake with blob upload and BKS polling, not an HTTP model API.",
-    "devin-cli": "local Devin CLI OAuth session, not an HTTP model endpoint.",
-    "devin-cli-agentic": "local Devin CLI agentic process, not an HTTP model endpoint.",
     "googleflow": "Google Flow media executor; OmniRoute itself ships it as a stub with no fixed wire surface.",
-    "renderhour": "RenderHour account OAuth plus its media generation API, not a chat completion endpoint.",
 }
 
 CATEGORY_BY_FAMILY = {

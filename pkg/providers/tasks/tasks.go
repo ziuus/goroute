@@ -26,6 +26,8 @@ type Config struct {
 	Token        string
 	PollInterval time.Duration
 	Client       *http.Client
+	// ClientID is Adobe's x-api-key (the IMS web client id), not a secret.
+	ClientID string
 }
 
 // TaskError is a provider-reported task failure, kept distinct from transport
@@ -125,6 +127,8 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *providers.ChatReques
 		return p.zedChat(ctx, req, prompt)
 	case "poe-web":
 		return p.poeChat(ctx, req, prompt)
+	case "adobe-firefly", "renderhour":
+		return p.mediaChat(ctx, req, prompt)
 	}
 	return p.taskChat(ctx, req, prompt)
 }
@@ -379,6 +383,158 @@ func (p *Provider) poeChat(ctx context.Context, req *providers.ChatRequest, prom
 		return nil, false, http.StatusBadGateway, &TaskError{Provider: p.cfg.ID, Status: "graphql", Message: decoded.Errors[0].Message}
 	}
 	return p.respond(req, decoded.Data.ChatWithBot.Text)
+}
+
+// mediaChat runs a media provider's documented async job: submit, poll to a
+// terminal state, then fetch the produced artifact and return it. Adobe
+// Firefly submits images at /v2/3p-images/generate-async and reports the job at
+// /v2/3p-images/status/<jobId>; RenderHour submits at /v1/generations with an
+// Idempotency-Key and polls /v1/generations/<id>.
+func (p *Provider) mediaChat(ctx context.Context, req *providers.ChatRequest, prompt string) (io.ReadCloser, bool, int, error) {
+	base := p.baseURL()
+	if p.cfg.ID == "adobe-firefly" && base == "" {
+		base = "https://firefly-3p.ff.adobe.io"
+	}
+	if p.cfg.ID == "renderhour" && base == "" {
+		base = "https://renderhour.com"
+	}
+	var submitPath, idField, clientID string
+	body := map[string]interface{}{"prompt": prompt}
+	submitHeaders := map[string]string{}
+	switch p.cfg.ID {
+	case "adobe-firefly":
+		submitPath = "/v2/3p-images/generate-async"
+		idField = "jobId"
+		clientID = p.cfg.ClientID
+		if clientID == "" {
+			clientID = "clio-playground-web"
+		}
+		body["numVariations"] = 1
+		submitHeaders["x-api-key"] = clientID
+	case "renderhour":
+		submitPath = "/v1/generations"
+		idField = "id"
+		body["model"] = req.Model
+		submitHeaders["Idempotency-Key"] = fmt.Sprintf("goroute-%d", time.Now().UnixNano())
+	}
+	encoded, _ := json.Marshal(body)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+submitPath, bytes.NewReader(encoded))
+	if err != nil {
+		return nil, false, http.StatusBadGateway, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Authorization", "Bearer "+p.cfg.Token)
+	for name, value := range submitHeaders {
+		request.Header.Set(name, value)
+	}
+	response, err := p.cfg.Client.Do(request)
+	if err != nil {
+		return nil, false, http.StatusBadGateway, err
+	}
+	payload, _ := io.ReadAll(io.LimitReader(response.Body, 4*1024*1024))
+	response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil, false, http.StatusBadGateway, &TaskError{Provider: p.cfg.ID, Status: fmt.Sprintf("HTTP %d", response.StatusCode), Message: strings.TrimSpace(string(payload))}
+	}
+	created := map[string]interface{}{}
+	if err := json.Unmarshal(payload, &created); err != nil {
+		return nil, false, http.StatusBadGateway, fmt.Errorf("%s returned unreadable JSON: %w", p.cfg.ID, err)
+	}
+	jobID := stringField(created, idField, "id", "jobId")
+	if jobID == "" {
+		return nil, false, http.StatusBadGateway, fmt.Errorf("%s submit response carried no job id", p.cfg.ID)
+	}
+
+	statusPath := "/v2/3p-images/status/" + jobID
+	if p.cfg.ID == "renderhour" {
+		statusPath = "/v1/generations/" + jobID
+	}
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, false, http.StatusGatewayTimeout, ctx.Err()
+			case <-time.After(p.cfg.PollInterval):
+			}
+		}
+		job, _, err := p.doJSON(ctx, http.MethodGet, base+statusPath, nil)
+		if err != nil {
+			p.fail(0)
+			return nil, false, http.StatusBadGateway, err
+		}
+		state := strings.ToLower(stringField(job, "status"))
+		if state == "failed" || state == "error" || state == "cancelled" {
+			return nil, false, http.StatusBadGateway, &TaskError{Provider: p.cfg.ID, Status: state, Message: stringField(job, "failure_reason", "message", "error")}
+		}
+		if state == "succeeded" || state == "completed" || state == "success" {
+			artifact := artifactURL(job)
+			if artifact == "" {
+				return nil, false, http.StatusBadGateway, fmt.Errorf("%s job %s finished without an artifact URL", p.cfg.ID, jobID)
+			}
+			if err := p.fetchArtifact(ctx, artifact); err != nil {
+				return nil, false, http.StatusBadGateway, err
+			}
+			return p.respond(req, artifact)
+		}
+		if attempt > 900 {
+			return nil, false, http.StatusGatewayTimeout, fmt.Errorf("%s job %s did not finish", p.cfg.ID, jobID)
+		}
+	}
+}
+
+// artifactURL reads the artifact location from either provider's result shape.
+func artifactURL(job map[string]interface{}) string {
+	if outputs, ok := job["outputs"].([]interface{}); ok && len(outputs) > 0 {
+		if first, ok := outputs[0].(map[string]interface{}); ok {
+			if url := stringField(first, "url", "image_url"); url != "" {
+				return url
+			}
+			if files, ok := first["files"].([]interface{}); ok && len(files) > 0 {
+				if file, ok := files[0].(map[string]interface{}); ok {
+					if url := stringField(file, "url", "image_url"); url != "" {
+						return url
+					}
+				}
+			}
+		}
+	}
+	if result, ok := job["result"].(map[string]interface{}); ok {
+		if url := stringField(result, "url"); url != "" {
+			return url
+		}
+		if outputs, ok := result["outputs"].([]interface{}); ok && len(outputs) > 0 {
+			if first, ok := outputs[0].(map[string]interface{}); ok {
+				if image, ok := first["image"].(map[string]interface{}); ok {
+					if url := stringField(image, "url"); url != "" {
+						return url
+					}
+				}
+				if url := stringField(first, "url"); url != "" {
+					return url
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// fetchArtifact confirms the produced artifact is retrievable.
+func (p *Provider) fetchArtifact(ctx context.Context, artifact string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, artifact, nil)
+	if err != nil {
+		return nil
+	}
+	response, err := p.cfg.Client.Do(request)
+	if err != nil {
+		return fmt.Errorf("%s artifact fetch failed: %w", p.cfg.ID, err)
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
+	if response.StatusCode != http.StatusOK {
+		return &TaskError{Provider: p.cfg.ID, Status: fmt.Sprintf("HTTP %d", response.StatusCode), Message: "artifact download failed"}
+	}
+	return nil
 }
 
 func (p *Provider) respond(req *providers.ChatRequest, text string) (io.ReadCloser, bool, int, error) {

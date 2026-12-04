@@ -228,3 +228,111 @@ func TestPoeGraphQLError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Adobe Firefly: bearer + x-api-key submit, poll the status endpoint, then
+// download the produced image and return its URL.
+func TestAdobeFireflyMediaLifecycle(t *testing.T) {
+	var auth, apiKey, body string
+	var polls int
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/3p-images/generate-async":
+			auth = r.Header.Get("Authorization")
+			apiKey = r.Header.Get("x-api-key")
+			raw, _ := io.ReadAll(r.Body)
+			body = string(raw)
+			_, _ = w.Write([]byte(`{"jobId":"j1"}`))
+		case "/v2/3p-images/status/j1":
+			polls++
+			if polls < 2 {
+				_, _ = w.Write([]byte(`{"status":"running"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"succeeded","result":{"outputs":[{"image":{"url":"` + server.URL + `/out.png"}}]}}`))
+		case "/out.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("png"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	provider := New(Config{ID: "adobe-firefly", BaseURL: server.URL, Token: "ims-token", ClientID: "clio-playground-web", PollInterval: time.Millisecond})
+	bodyReader, _, status, err := provider.ChatCompletion(context.Background(), chatRequest(false))
+	if err != nil || status != 200 || polls != 2 {
+		t.Fatalf("status=%d polls=%d err=%v", status, polls, err)
+	}
+	if auth != "Bearer ims-token" || apiKey != "clio-playground-web" {
+		t.Errorf("headers auth=%q apiKey=%q", auth, apiKey)
+	}
+	if !strings.Contains(body, `"prompt":"fix the bug"`) || !strings.Contains(body, `"numVariations":1`) {
+		t.Errorf("body = %s", body)
+	}
+	raw, _ := io.ReadAll(bodyReader)
+	if !strings.Contains(string(raw), server.URL+"/out.png") {
+		t.Errorf("completion = %s", raw)
+	}
+}
+
+// RenderHour: Idempotency-Key submit, poll the job, fetch the artifact.
+func TestRenderhourMediaLifecycle(t *testing.T) {
+	var idempotency, body string
+	var polls int
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/generations":
+			idempotency = r.Header.Get("Idempotency-Key")
+			raw, _ := io.ReadAll(r.Body)
+			body = string(raw)
+			_, _ = w.Write([]byte(`{"id":"job-1","status":"queued"}`))
+		case "/v1/generations/job-1":
+			polls++
+			if polls < 2 {
+				_, _ = w.Write([]byte(`{"status":"running"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"succeeded","outputs":[{"url":"` + server.URL + `/clip.mp4"}]}`))
+		case "/clip.mp4":
+			_, _ = w.Write([]byte("mp4"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	provider := New(Config{ID: "renderhour", BaseURL: server.URL, Token: "rh-token", PollInterval: time.Millisecond})
+	bodyReader, stream, status, err := provider.ChatCompletion(context.Background(), chatRequest(true))
+	if err != nil || status != 200 || !stream || polls != 2 {
+		t.Fatalf("status=%d polls=%d stream=%v err=%v", status, polls, stream, err)
+	}
+	if idempotency == "" {
+		t.Error("missing Idempotency-Key")
+	}
+	if !strings.Contains(body, `"model":"task-model"`) || !strings.Contains(body, `"prompt":"fix the bug"`) {
+		t.Errorf("body = %s", body)
+	}
+	raw, _ := io.ReadAll(bodyReader)
+	if !strings.Contains(string(raw), server.URL+"/clip.mp4") || !strings.HasSuffix(string(raw), "data: [DONE]\n\n") {
+		t.Errorf("sse = %s", raw)
+	}
+}
+
+// A failed media job becomes a typed error with the provider's reason.
+func TestRenderhourJobFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = w.Write([]byte(`{"id":"job-2"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"failed","failure_reason":"prompt rejected"}`))
+	}))
+	defer server.Close()
+
+	_, _, _, err := New(Config{ID: "renderhour", BaseURL: server.URL, Token: "t", PollInterval: time.Millisecond}).ChatCompletion(context.Background(), chatRequest(false))
+	if err == nil || !strings.Contains(err.Error(), "prompt rejected") {
+		t.Fatalf("err = %v", err)
+	}
+}
