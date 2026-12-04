@@ -67,6 +67,7 @@ OPENAI_PROFILES = {
     "360ai": dict(auth="bearer", needs_base=True),
     "9router": dict(base="http://127.0.0.1:20130/v1", auth="bearer"),
     "atlascloud": dict(base="https://api.atlascloud.ai/v1", auth="bearer"),
+    "auto": dict(auth="none", type="auto"),
     "azure-ai": dict(kind="azure-ai", auth="api-key", needs_base=True),
     "azure-openai": dict(kind="azure-openai", auth="api-key", needs_base=True),
     "byteplus": dict(base="https://ark.ap-southeast.bytepluses.com/api/v3", auth="bearer"),
@@ -102,7 +103,6 @@ OPENAI_PROFILES = {
 # Rows OmniRoute never executes; the reason states the observable behaviour.
 UNSUPPORTED_REASONS = {
     "typesafe": "OmniRoute uses TypeSafe only for System One (Jev) combo evaluation; it is not a chat API, so there is no chat route to implement.",
-    "auto": "OmniRoute's zero-config auto-router is a system pseudo-provider, not an upstream; GoRoute's own router performs automatic provider selection.",
     "adobe-firefly": "Adobe Firefly media generation runs on a web-session ARP/JWT handshake with blob upload and BKS polling, not an HTTP model API.",
     "amazon-q": "AWS Builder ID / imported refresh-token OAuth plus Kiro's proprietary event-stream protocol.",
     "auggie": "spawns the local `auggie` CLI over stdio (auggie://cli/stdio); there is no HTTP endpoint.",

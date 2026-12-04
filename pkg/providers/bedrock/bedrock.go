@@ -221,8 +221,124 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *providers.ChatReques
 // Models is served from the catalog: discovering Bedrock foundation models and
 // inference profiles needs the control-plane host, which this adapter does not
 // call.
-func (p *Provider) Models(context.Context) ([]providers.ModelInfo, error) {
-	return nil, fmt.Errorf("bedrock model list is provided by the catalog")
+// Models discovers the foundation models and system inference profiles this
+// account can call, the same control-plane listing OmniRoute's dashboard uses.
+// The control plane only accepts SigV4 credentials; a Bedrock API key is a
+// runtime-only credential.
+func (p *Provider) Models(ctx context.Context) ([]providers.ModelInfo, error) {
+	key := p.nextKey()
+	if key == "" {
+		return nil, fmt.Errorf("bedrock model discovery needs an AWS credential")
+	}
+	creds, credentialRegion, sigV4 := p.credential(key)
+	if !sigV4 {
+		return nil, fmt.Errorf("bedrock model discovery needs AWS SigV4 credentials (access key + secret); a Bedrock API key only authenticates the runtime API")
+	}
+	region := firstNonEmpty(credentialRegion, regionFromEndpoint(p.baseURL), DefaultRegion)
+	control := p.controlPlaneURL(region)
+
+	foundation, err := p.listFoundationModels(ctx, control, region, creds)
+	if err != nil {
+		return nil, err
+	}
+	profiles, _ := p.listInferenceProfiles(ctx, control, region, creds)
+
+	seen := make(map[string]bool, len(foundation)+len(profiles))
+	models := make([]providers.ModelInfo, 0, len(foundation)+len(profiles))
+	add := func(id string) {
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		models = append(models, providers.ModelInfo{ID: id, Object: "model", OwnedBy: p.id})
+	}
+	for _, id := range foundation {
+		add(id)
+	}
+	for _, id := range profiles {
+		add(id)
+	}
+	return models, nil
+}
+
+// controlPlaneURL derives the bedrock control host from the runtime endpoint.
+func (p *Provider) controlPlaneURL(region string) string {
+	root := strings.TrimSuffix(p.baseURL, "/")
+	root = strings.TrimSuffix(root, "/converse-stream")
+	root = strings.TrimSuffix(root, "/converse")
+	if index := strings.Index(root, "/model/"); index >= 0 {
+		root = root[:index]
+	}
+	if parsed, err := url.Parse(root); err == nil && parsed.Host != "" {
+		if strings.HasPrefix(parsed.Host, "bedrock-runtime.") {
+			parsed.Host = strings.Replace(parsed.Host, "bedrock-runtime.", "bedrock.", 1)
+			return parsed.Scheme + "://" + parsed.Host
+		}
+		if strings.HasPrefix(parsed.Host, "bedrock.") {
+			return parsed.Scheme + "://" + parsed.Host
+		}
+		return root
+	}
+	return "https://bedrock." + region + ".amazonaws.com"
+}
+
+func (p *Provider) listFoundationModels(ctx context.Context, control, region string, creds upstream.AWSCredentials) ([]string, error) {
+	body, err := p.controlGet(ctx, control+"/foundation-models?byOutputModality=TEXT", region, creds)
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		ModelSummaries []struct {
+			ModelID   string `json:"modelId"`
+			ModelName string `json:"modelName"`
+		} `json:"modelSummaries"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("unreadable Bedrock foundation-model list: %w", err)
+	}
+	ids := make([]string, 0, len(parsed.ModelSummaries))
+	for _, summary := range parsed.ModelSummaries {
+		ids = append(ids, summary.ModelID)
+	}
+	return ids, nil
+}
+
+func (p *Provider) listInferenceProfiles(ctx context.Context, control, region string, creds upstream.AWSCredentials) ([]string, error) {
+	body, err := p.controlGet(ctx, control+"/inference-profiles?maxResults=100&typeEquals=SYSTEM_DEFINED", region, creds)
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		InferenceProfileSummaries []struct {
+			InferenceProfileID string `json:"inferenceProfileId"`
+		} `json:"inferenceProfileSummaries"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("unreadable Bedrock inference-profile list: %w", err)
+	}
+	ids := make([]string, 0, len(parsed.InferenceProfileSummaries))
+	for _, summary := range parsed.InferenceProfileSummaries {
+		ids = append(ids, summary.InferenceProfileID)
+	}
+	return ids, nil
+}
+
+func (p *Provider) controlGet(ctx context.Context, endpoint, region string, creds upstream.AWSCredentials) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	upstream.SignV4(request, nil, region, service, creds, p.now())
+	response, err := p.client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 8*1024*1024))
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("bedrock control plane returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return body, nil
 }
 
 func (p *Provider) Embeddings(context.Context, *providers.EmbeddingRequest) (*providers.EmbeddingResponse, error) {
@@ -250,6 +366,8 @@ func buildConverseBody(req *providers.ChatRequest) (map[string]interface{}, erro
 
 	var system []interface{}
 	var turns []converseTurn
+	cachePoints := 0
+	useCachePoints := supportsCachePoints(req.Model)
 
 	answered := answeredToolUseIDs(req.Messages)
 
@@ -258,6 +376,10 @@ func buildConverseBody(req *providers.ChatRequest) (map[string]interface{}, erro
 		case "system", "developer":
 			if text := textOf(message.Content); strings.TrimSpace(text) != "" {
 				system = append(system, map[string]interface{}{"text": text})
+				if useCachePoints && cachePoints < maxCachePoints && hasCacheControl(message.Content) {
+					system = append(system, cachePointBlock())
+					cachePoints++
+				}
 			}
 			continue
 		case "tool":
@@ -282,6 +404,10 @@ func buildConverseBody(req *providers.ChatRequest) (map[string]interface{}, erro
 		content := contentBlocks(message.Content)
 		if role == "assistant" {
 			content = append(content, toolUseBlocks(message.ToolCalls, answered)...)
+		}
+		if useCachePoints && cachePoints < maxCachePoints && hasCacheControl(message.Content) && len(content) > 0 {
+			content = append(content, cachePointBlock())
+			cachePoints++
 		}
 		if len(content) == 0 {
 			content = []interface{}{map[string]interface{}{"text": " "}}
@@ -324,11 +450,58 @@ func buildConverseBody(req *providers.ChatRequest) (map[string]interface{}, erro
 		body["toolConfig"] = config
 	}
 	// Extended thinking is a Claude-on-Bedrock field and uses the Anthropic
-	// Messages shape, so a caller-provided thinking object passes through.
+	// Messages shape, so a caller-provided thinking object passes through. An
+	// adaptive request without an explicit display defaults to summarized, the
+	// same way OmniRoute asks Claude to surface its reasoning.
 	if thinking, ok := req.Thinking.(map[string]interface{}); ok && len(thinking) > 0 {
+		if kind, _ := thinking["type"].(string); kind == "adaptive" {
+			if _, hasDisplay := thinking["display"]; !hasDisplay {
+				copy := make(map[string]interface{}, len(thinking)+1)
+				for name, value := range thinking {
+					copy[name] = value
+				}
+				copy["display"] = "summarized"
+				thinking = copy
+			}
+		}
 		body["additionalModelRequestFields"] = map[string]interface{}{"thinking": thinking}
 	}
 	return body, nil
+}
+
+const maxCachePoints = 4
+
+// supportsCachePoints mirrors OmniRoute's rule: only Claude and Nova Converse
+// models accept cachePoint blocks; other families reject the request.
+func supportsCachePoints(model string) bool {
+	id := strings.ToLower(model)
+	if slash := strings.Index(id, "/"); slash >= 0 {
+		id = id[slash+1:]
+	}
+	return strings.Contains(id, "anthropic.claude") || strings.Contains(id, "amazon.nova")
+}
+
+func cachePointBlock() map[string]interface{} {
+	return map[string]interface{}{"cachePoint": map[string]interface{}{"type": "default"}}
+}
+
+// hasCacheControl reports whether any content part carries an Anthropic-style
+// cache_control marker, which maps onto a Converse cachePoint after that block.
+func hasCacheControl(content interface{}) bool {
+	parts, ok := content.([]interface{})
+	if !ok {
+		return false
+	}
+	for _, raw := range parts {
+		part, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if part["cache_control"] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func textOf(content interface{}) string {

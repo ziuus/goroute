@@ -509,6 +509,51 @@ func (r *Router) orderTargets(combo *Combo) []Target {
 	return targets
 }
 
+// ExecuteAuto is the "auto" pseudo-provider: it picks the first healthy
+// registered provider (in stable id order) and asks it for its first catalog
+// model, so a client can send model:"auto" without naming an upstream. This is
+// the semantics OmniRoute's zero-config router exposes.
+func (r *Router) ExecuteAuto(ctx context.Context, req *providers.ChatRequest) (io.ReadCloser, bool, int, error) {
+	r.mu.RLock()
+	ids := make([]string, 0, len(r.providers))
+	for id := range r.providers {
+		if id != "auto" {
+			ids = append(ids, id)
+		}
+	}
+	r.mu.RUnlock()
+	sort.Strings(ids)
+
+	var lastErr error
+	lastStatus := http.StatusServiceUnavailable
+	for _, id := range ids {
+		r.mu.RLock()
+		provider := r.providers[id]
+		r.mu.RUnlock()
+		if provider == nil || !provider.IsHealthy() {
+			continue
+		}
+		target := *req
+		target.Model = ""
+		if entry := catalog.FindEntry(id); entry != nil && len(entry.Models) > 0 {
+			target.Model = entry.Models[0]
+		}
+		if target.Model == "" {
+			continue
+		}
+		body, stream, status, err := provider.ChatCompletion(ctx, &target)
+		if err == nil && status < 400 {
+			return body, stream, status, nil
+		}
+		lastErr = err
+		lastStatus = status
+	}
+	if lastErr != nil {
+		return nil, false, lastStatus, lastErr
+	}
+	return nil, false, http.StatusServiceUnavailable, fmt.Errorf("no provider is available for model \"auto\"")
+}
+
 // Execute routes the request, executing automatic failover or load balancing
 func (r *Router) Execute(ctx context.Context, req *providers.ChatRequest) (io.ReadCloser, bool, int, error) {
 	model := req.Model

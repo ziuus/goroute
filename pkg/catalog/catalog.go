@@ -83,7 +83,7 @@ var nativeTypes = map[string]bool{
 	"openai-responses": true, "web-cookie": true, "audio": true, "search": true,
 	"image": true, "video": true, "embedding": true, "rerank": true,
 	"moderation": true, "music": true, "ocr": true, "upscale": true,
-	"gitlab": true, "bedrock": true, "venice": true,
+	"gitlab": true, "bedrock": true, "venice": true, "auto": true,
 }
 
 // Supported reports whether GoRoute has an executor for this provider entry.
@@ -95,6 +95,11 @@ func (e CatalogEntry) Supported() bool {
 	// requires the caller to supply the resource/deployment URL. They are
 	// executable once that URL is configured.
 	if e.NeedsBaseURL && (e.Type == "openai" || e.Type == "gitlab") {
+		return true
+	}
+	// "auto" has no upstream of its own: GoRoute's router picks a configured
+	// provider, which is exactly what OmniRoute's zero-config entry does.
+	if e.Type == "auto" {
 		return true
 	}
 	if e.Type == "search" {

@@ -232,3 +232,27 @@ func TestBedrockProviderSignsSigV4Credential(t *testing.T) {
 		t.Error("SigV4 request is missing X-Amz-Date")
 	}
 }
+
+// model:"auto" is GoRoute's own router picking a configured provider, the
+// semantics OmniRoute's zero-config entry exposes.
+func TestAutoModelRoutesToConfiguredProvider(t *testing.T) {
+	var hits int
+	var gotModel string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotModel, _ = body["model"].(string)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	defer upstream.Close()
+
+	ts := newReloadedServer(t, "providers:\n  - id: groq\n    type: openai\n    base_url: "+upstream.URL+"\n    api_key: gsk\n")
+	status, body := postJSON(t, ts.URL+"/v1/chat/completions", `{"model":"auto","messages":[{"role":"user","content":"hi"}]}`)
+	if status != http.StatusOK || hits != 1 {
+		t.Fatalf("auto status = %d hits = %d body = %s", status, hits, body)
+	}
+	if gotModel == "" || gotModel == "auto" {
+		t.Errorf("auto routed with model %q; expected the provider's first catalog model", gotModel)
+	}
+}

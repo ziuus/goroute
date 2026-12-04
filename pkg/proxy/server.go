@@ -1798,7 +1798,17 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		ctx = context.WithValue(ctx, "goroute-pool", poolHeader)
 	}
 
-	body, isStream, statusCode, err := s.router.Execute(ctx, &chatReq)
+	var body io.ReadCloser
+	var isStream bool
+	var statusCode int
+	var err error
+	if strings.EqualFold(chatReq.Model, "auto") || strings.EqualFold(chatReq.Model, "goroute/auto") {
+		// The "auto" pseudo-provider is GoRoute's own router choosing a
+		// configured provider, matching OmniRoute's zero-config entry.
+		body, isStream, statusCode, err = s.router.ExecuteAuto(ctx, &chatReq)
+	} else {
+		body, isStream, statusCode, err = s.router.Execute(ctx, &chatReq)
+	}
 	if err != nil {
 		// Attempt dynamic fallback cascade if chain is configured
 		if chain := storage.ResolveFallbackChain(chatReq.Model); len(chain) > 0 {

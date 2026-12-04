@@ -299,3 +299,99 @@ func appendHeader(target []byte, name, value string) []byte {
 	target = append(target, value...)
 	return target
 }
+
+// The control plane listing is signed with SigV4 and merges foundation models
+// with system inference profiles, as OmniRoute's model list does.
+func TestModelsDiscoversFoundationModelsAndInferenceProfiles(t *testing.T) {
+	var gotAuth string
+	var paths []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path+"?"+r.URL.RawQuery)
+		gotAuth = r.Header.Get("Authorization")
+		switch r.URL.Path {
+		case "/foundation-models":
+			_, _ = w.Write([]byte(`{"modelSummaries":[{"modelId":"anthropic.claude-sonnet-4-5"},{"modelId":"amazon.nova-lite-v1:0"},{"modelId":"anthropic.claude-sonnet-4-5"}]}`))
+		case "/inference-profiles":
+			_, _ = w.Write([]byte(`{"inferenceProfileSummaries":[{"inferenceProfileId":"us.anthropic.claude-sonnet-4-5"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+
+	key := `{"access_key_id":"AKID","secret_access_key":"secret","region":"eu-west-2"}`
+	provider := NewProvider("bedrock", upstream.URL, []string{key}, nil)
+	models, err := provider.Models(context.Background())
+	if err != nil {
+		t.Fatalf("models: %v", err)
+	}
+	if len(models) != 3 {
+		t.Fatalf("models = %+v, want 3 unique ids", models)
+	}
+	if models[0].ID != "anthropic.claude-sonnet-4-5" || models[2].ID != "us.anthropic.claude-sonnet-4-5" {
+		t.Errorf("model order = %+v", models)
+	}
+	if !strings.HasPrefix(gotAuth, "AWS4-HMAC-SHA256 Credential=AKID/") || !strings.Contains(gotAuth, "/eu-west-2/bedrock/") {
+		t.Errorf("control-plane request was not SigV4-signed: %q", gotAuth)
+	}
+	if len(paths) != 2 || !strings.Contains(paths[0], "byOutputModality=TEXT") || !strings.Contains(paths[1], "typeEquals=SYSTEM_DEFINED") {
+		t.Errorf("control-plane paths = %v", paths)
+	}
+}
+
+// A Bedrock API key cannot list models: the adapter says so instead of
+// pretending the runtime key works on the control plane.
+func TestModelsRejectsRuntimeOnlyAPIKey(t *testing.T) {
+	provider := NewProvider("bedrock", "", []string{"bedrock-api-key"}, nil)
+	if _, err := provider.Models(context.Background()); err == nil || !strings.Contains(err.Error(), "SigV4") {
+		t.Fatalf("expected a SigV4 explanation, got %v", err)
+	}
+}
+
+// Cache markers become Converse cachePoint blocks (capped at four) and adaptive
+// thinking defaults to a summarized display.
+func TestCachePointsAndAdaptiveThinking(t *testing.T) {
+	cached := func(text string) map[string]interface{} {
+		return map[string]interface{}{"type": "text", "text": text, "cache_control": map[string]interface{}{"type": "ephemeral"}}
+	}
+	body, err := buildConverseBody(&providers.ChatRequest{
+		Model: "anthropic.claude-sonnet-4-5",
+		Thinking: map[string]interface{}{
+			"type":          "adaptive",
+			"budget_tokens": float64(2048),
+		},
+		Messages: []providers.ChatMessage{
+			{Role: "system", Content: []interface{}{cached("rules")}},
+			{Role: "user", Content: []interface{}{cached("one")}},
+			{Role: "assistant", Content: []interface{}{cached("two")}},
+			{Role: "user", Content: []interface{}{cached("three")}},
+			{Role: "assistant", Content: []interface{}{cached("four")}},
+			{Role: "user", Content: []interface{}{cached("five")}},
+			{Role: "assistant", Content: []interface{}{cached("six")}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	encoded, _ := json.Marshal(body)
+	if count := strings.Count(string(encoded), `"cachePoint"`); count != 4 {
+		t.Errorf("cache points = %d, want the Converse maximum of 4", count)
+	}
+	fields, _ := body["additionalModelRequestFields"].(map[string]interface{})
+	thinking, _ := fields["thinking"].(map[string]interface{})
+	if thinking["display"] != "summarized" || thinking["budget_tokens"] != float64(2048) {
+		t.Errorf("adaptive thinking = %v", thinking)
+	}
+
+	// Non-Claude/Nova families reject cache points, so they are not sent.
+	other, err := buildConverseBody(&providers.ChatRequest{
+		Model:    "openai.gpt-oss-120b-1:0",
+		Messages: []providers.ChatMessage{{Role: "user", Content: []interface{}{cached("hi")}}},
+	})
+	if err != nil {
+		t.Fatalf("build other: %v", err)
+	}
+	if encoded, _ := json.Marshal(other); strings.Contains(string(encoded), "cachePoint") {
+		t.Errorf("cache point sent to a model that rejects it: %s", encoded)
+	}
+}

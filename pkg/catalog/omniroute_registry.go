@@ -499,15 +499,15 @@ var OmniRouteRegistry = []CatalogEntry{
 	},
 	// ─── system ─────────────────────────────────────────────
 	{
-		ID:                "auto",
-		Name:              "Auto (Zero-Config)",
-		Type:              "unsupported",
-		Category:          "system",
-		AuthType:          "apikey",
-		UnsupportedReason: "OmniRoute's zero-config auto-router is a system pseudo-provider, not an upstream; GoRoute's own router performs automatic provider selection.",
-		Credential:        "api_key",
-		Compatible:        false,
-		Format:            "unsupported",
+		ID:         "auto",
+		Name:       "Auto (Zero-Config)",
+		Type:       "auto",
+		Category:   "system",
+		AuthType:   "apikey",
+		AuthHeader: "none",
+		Credential: "api_key",
+		Compatible: true,
+		Format:     "auto",
 	},
 	// ─── audio ─────────────────────────────────────────────
 	{

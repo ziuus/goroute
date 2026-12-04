@@ -31,7 +31,7 @@ func TestAllEntriesAreUniqueAndWellFormed(t *testing.T) {
 		}
 		hasHTTP := strings.HasPrefix(e.BaseURL, "http://") || strings.HasPrefix(e.BaseURL, "https://")
 		native := e.Type == "antigravity" || e.Type == "kiro" || e.Type == "codex" ||
-			e.Type == "copilot" || e.Type == "cursor" || e.Type == "bedrock"
+			e.Type == "copilot" || e.Type == "cursor" || e.Type == "bedrock" || e.Type == "auto"
 		// A row can be compatible through a media family even when its chat
 		// entry has no usable HTTP endpoint (vertex) or its OCR resource
 		// endpoint is supplied by the caller (Azure DI, Vertex DeepSeek OCR).
@@ -437,10 +437,10 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 	if entries != 416 {
 		t.Errorf("OmniRoute registry has %d rows, want 416", entries)
 	}
-	if executable < 395 {
-		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 395", executable, entries)
+	if executable < 396 {
+		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 396", executable, entries)
 	}
-	for _, id := range []string{"typesafe", "auto"} {
+	for _, id := range []string{"typesafe"} {
 		e := FindEntry(id)
 		if e == nil || e.Compatible {
 			t.Errorf("%s should stay non-executable", id)
