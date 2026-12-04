@@ -466,8 +466,11 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 		}
 		rejected = append(rejected, e.ID)
 		if e.ID == "googleflow" {
-			if !strings.Contains(strings.ToLower(e.UnsupportedReason), "browser") {
-				t.Errorf("googleflow reason must name the browser-session barrier, got %q", e.UnsupportedReason)
+			// The rejection must cite OmniRoute's own evidence, not an assertion.
+			for _, evidence := range []string{"browser", "googleFlowHandler.ts", "videoRegistry.ts", "10285"} {
+				if !strings.Contains(strings.ToLower(e.UnsupportedReason), strings.ToLower(evidence)) {
+					t.Errorf("googleflow reason must cite %q, got %q", evidence, e.UnsupportedReason)
+				}
 			}
 			continue
 		}

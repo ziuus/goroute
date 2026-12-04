@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -13,13 +14,15 @@ import (
 )
 
 func (s *Server) registerSystemOneRoutes() {
-	// System One typed decisions (TypeSafe, OpenRouter alpha). Decisions
-	// models never join chat routing: they answer noul/choice/score questions
-	// with calibrated probabilities.
+	// System One typed decisions (TypeSafe, OpenRouter alpha, Cloudflare
+	// Workers AI, local Ollama). Decisions models never join chat routing: they
+	// answer noul/choice/score questions with calibrated probabilities.
 	s.mux.Post("/v1/systemone", s.handleSystemOne)
 	s.mux.Post("/api/v1/systemone", s.handleSystemOne)
 	s.mux.Get("/v1/systemone", s.handleSystemOneModels)
 	s.mux.Get("/api/v1/systemone", s.handleSystemOneModels)
+	s.mux.Get("/v1/systemone/models", s.handleSystemOneModels)
+	s.mux.Get("/api/v1/systemone/models", s.handleSystemOneModels)
 }
 
 type systemOneRequest struct {
@@ -29,6 +32,8 @@ type systemOneRequest struct {
 	Model     string          `json:"model"`
 	State     json.RawMessage `json:"state"`
 	Questions json.RawMessage `json:"questions"`
+	Images    json.RawMessage `json:"images"`
+	KeepAlive json.RawMessage `json:"keep_alive"`
 }
 
 func writeSystemOneError(w http.ResponseWriter, status int, kind, message string) {
@@ -40,15 +45,35 @@ func writeSystemOneError(w http.ResponseWriter, status int, kind, message string
 }
 
 func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
-	var req systemOneRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 		writeSystemOneError(w, http.StatusBadRequest, "invalid_request_error", "Invalid JSON body")
 		return
 	}
+	var req systemOneRequest
+	encoded, _ := json.Marshal(raw)
+	_ = json.Unmarshal(encoded, &req)
 
 	target, err := systemone.ResolveModel(req.Model)
 	if err != nil {
+		var bad *systemone.RequestError
+		if errors.As(err, &bad) {
+			writeSystemOneError(w, bad.Status, "invalid_request_error", bad.Message)
+			return
+		}
 		writeSystemOneError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
+		return
+	}
+	// Default-off backends are refused before any credential lookup, exactly as
+	// OmniRoute's decisions route does.
+	if !systemone.BackendEnabled(target.Backend) {
+		label := "Cloudflare Workers AI"
+		if target.Backend == systemone.BackendOllamaLocal {
+			label = "local Ollama"
+		}
+		writeSystemOneError(w, http.StatusBadRequest, "invalid_request_error", fmt.Sprintf(
+			"Decisions model %s needs the %s backend, which is off. Enable the %s feature flag to use it.",
+			req.Model, label, systemone.FlagForBackend(target.Backend)))
 		return
 	}
 	if len(req.State) == 0 || string(req.State) == "null" {
@@ -83,7 +108,6 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 			base = entry.BaseURL
 		}
 	}
-
 	credential := chosen.APIKey
 	if credential == "" && len(chosen.Accounts) > 0 {
 		credential = chosen.Accounts[0].APIKey
@@ -91,20 +115,54 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 			credential = chosen.Accounts[0].AccessToken
 		}
 	}
+	// A local Ollama needs no key; every other backend refuses an empty one.
+	if credential == "" && target.Backend != systemone.BackendOllamaLocal {
+		writeSystemOneError(w, http.StatusUnauthorized, "authentication_error",
+			"No active credentials for provider: "+chosen.ID)
+		return
+	}
 
-	body, err := systemone.Decide(r.Context(), systemone.Spec{
+	spec := systemone.Spec{
 		ProviderID: chosen.ID,
-		URL:        systemone.Endpoint(target.Backend, base),
+		Backend:    target.Backend,
 		Credential: credential,
 		AuthHeader: "bearer",
-	}, systemone.Request{Model: target.Model, State: req.State, Questions: req.Questions})
+	}
+	switch target.Backend {
+	case systemone.BackendCloudflare:
+		spec.URL = base
+		spec.AccountID = headerValue(chosen.Headers, "account_id", "account-id")
+	case systemone.BackendOllamaLocal:
+		spec.URL = base
+	default:
+		spec.URL = systemone.Endpoint(target.Backend, base)
+	}
+
+	body, err := systemone.Decide(r.Context(), spec, systemone.Request{
+		Model:             target.Model,
+		State:             req.State,
+		Questions:         req.Questions,
+		Images:            req.Images,
+		KeepAlive:         req.KeepAlive,
+		UnsupportedFields: presentFields(raw, "stream", "tools", "temperature", "top_p", "max_tokens"),
+	})
 	if err != nil {
+		var bad *systemone.RequestError
+		if errors.As(err, &bad) {
+			writeSystemOneError(w, bad.Status, "invalid_request_error", bad.Message)
+			return
+		}
 		var upstream *systemone.UpstreamError
 		if errors.As(err, &upstream) {
 			writeSystemOneError(w, upstream.StatusCode, "upstream_error", upstream.Message)
 			return
 		}
-		writeSystemOneError(w, http.StatusBadGateway, "upstream_error", err.Error())
+		if errors.Is(err, systemone.ErrInvalidResponse) {
+			writeSystemOneError(w, http.StatusBadGateway, "upstream_error", err.Error())
+			return
+		}
+		writeSystemOneError(w, http.StatusInternalServerError, "upstream_error",
+			"System One request failed: "+err.Error())
 		return
 	}
 
@@ -113,32 +171,55 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// handleSystemOneModels lists the decisions-capable catalog models, as
-// OmniRoute's GET /v1/systemone does.
-func (s *Server) handleSystemOneModels(w http.ResponseWriter, _ *http.Request) {
+// handleSystemOneModels lists the decisions-capable models, as OmniRoute's
+// /v1/systemone/models does. Flag-gated backends appear only when enabled; a
+// configured local Ollama contributes the models it has installed.
+func (s *Server) handleSystemOneModels(w http.ResponseWriter, r *http.Request) {
 	type model struct {
-		ID       string `json:"id"`
-		Object   string `json:"object"`
-		Type     string `json:"type"`
-		Provider string `json:"provider"`
+		ID        string `json:"id"`
+		Object    string `json:"object"`
+		Type      string `json:"type"`
+		Provider  string `json:"provider"`
+		APIFormat string `json:"api_format"`
 	}
 	seen := map[string]bool{}
 	data := []model{}
+	add := func(provider, id string) {
+		full := provider + "/" + strings.TrimSpace(id)
+		if strings.TrimSpace(id) == "" || seen[full] {
+			return
+		}
+		seen[full] = true
+		data = append(data, model{ID: full, Object: "model", Type: "decisions", Provider: provider, APIFormat: "systemone"})
+	}
+
 	for _, e := range catalog.All() {
 		if e.Type != "systemone" {
 			continue
 		}
 		for _, name := range e.Models {
-			id := e.ID + "/" + strings.TrimSpace(name)
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			data = append(data, model{ID: id, Object: "model", Type: "decisions", Provider: e.ID})
+			add(e.ID, name)
 		}
 	}
-	if len(data) == 0 {
-		data = append(data, model{ID: "typesafe/jev-latest", Object: "model", Type: "decisions", Provider: "typesafe"})
+	if !seen["typesafe/"+systemone.TypeSafeDefaultModel] {
+		add("typesafe", systemone.TypeSafeDefaultModel)
+	}
+	if systemone.BackendEnabled(systemone.BackendCloudflare) {
+		for id := range systemone.CloudflareDecisionModels {
+			add("cloudflare-ai", id)
+		}
+	}
+	if systemone.BackendEnabled(systemone.BackendOllamaLocal) {
+		cfg, _ := config.Load(s.cfgPath)
+		if cfg != nil {
+			if chosen := findConfiguredProvider(cfg, "ollama-local"); chosen != nil {
+				if names, err := systemone.ListOllamaModels(r.Context(), chosen.BaseURL); err == nil {
+					for _, name := range names {
+						add("ollama-local", name)
+					}
+				}
+			}
+		}
 	}
 	sort.Slice(data, func(i, j int) bool { return data[i].ID < data[j].ID })
 
@@ -159,4 +240,26 @@ func findConfiguredProvider(cfg *config.Config, id string) *config.ProviderConfi
 		}
 	}
 	return nil
+}
+
+func headerValue(headers map[string]string, keys ...string) string {
+	for _, key := range keys {
+		for name, value := range headers {
+			if strings.EqualFold(name, key) {
+				return strings.TrimSpace(value)
+			}
+		}
+	}
+	return ""
+}
+
+// presentFields reports which of the named fields the caller actually sent.
+func presentFields(raw map[string]json.RawMessage, fields ...string) []string {
+	var found []string
+	for _, field := range fields {
+		if _, ok := raw[field]; ok {
+			found = append(found, field)
+		}
+	}
+	return found
 }

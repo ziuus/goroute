@@ -2844,7 +2844,7 @@ var OmniRouteRegistry = []CatalogEntry{
 		AuthType:          "oauth",
 		AuthHeader:        "bearer",
 		Executor:          "google-flow",
-		UnsupportedReason: "Google Flow video generation needs a headed-browser reCAPTCHA session: the only working endpoint rejects stored OAuth bearers (401 UNAUTHENTICATED) and the documented submit/poll paths 404, so no server-side credential transport can call it.",
+		UnsupportedReason: "Disabled in OmniRoute itself: open-sse/handlers/videoGeneration/googleFlowHandler.ts returns 501 for every call (#10285) and open-sse/config/videoRegistry.ts marks the provider unsupported — the submit/poll paths 404 and only a headed-browser reCAPTCHA session can call the working endpoint.",
 		VideoBaseURL:      "https://aisandbox-pa.googleapis.com",
 		VideoFormat:       "google-flow",
 		Credential:        "oauth",

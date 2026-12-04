@@ -131,15 +131,17 @@ OPENAI_PROFILES = {
 
 # Rows OmniRoute never executes; the reason states the observable behaviour.
 UNSUPPORTED_REASONS = {
-    # #10285: OmniRoute probed the wire and disabled the executor — the
-    # documented submit/poll paths 404, the real endpoint rejects the stored
-    # Cloud Code OAuth bearer (401), and only a headed-browser reCAPTCHA
-    # session can call the mutation endpoint. That browser-session transport is
-    # the structural barrier; the media helpers exist but cannot run headlessly.
+    # Evidenced reject: OmniRoute itself disables this executor. Its
+    # open-sse/handlers/videoGeneration/googleFlowHandler.ts returns 501 for
+    # every call (#10285) and open-sse/config/videoRegistry.ts marks the entry
+    # `unsupported` because the submit/poll paths 404, the only working
+    # endpoint rejects the stored OAuth bearer (401), and a headed-browser
+    # reCAPTCHA session is required for mutations.
     "googleflow": (
-        "Google Flow video generation needs a headed-browser reCAPTCHA session: the only working "
-        "endpoint rejects stored OAuth bearers (401 UNAUTHENTICATED) and the documented "
-        "submit/poll paths 404, so no server-side credential transport can call it."
+        "Disabled in OmniRoute itself: open-sse/handlers/videoGeneration/googleFlowHandler.ts "
+        "returns 501 for every call (#10285) and open-sse/config/videoRegistry.ts marks the "
+        "provider unsupported — the submit/poll paths 404 and only a headed-browser reCAPTCHA "
+        "session can call the working endpoint."
     ),
 }
 
