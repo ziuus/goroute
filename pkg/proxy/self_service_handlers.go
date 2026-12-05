@@ -838,20 +838,47 @@ func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now
 				continue
 			}
 			if dim.Unit == "percent" {
-				// Account windows are provider-reported; GoRoute has no account
-				// quota snapshot, so the bar and the key's part are unavailable
-				// rather than zero (the selfQuota status contract).
+				// The account bar is the provider saturation signal
+				// (selfViewPersonal/selfViewPercent read the gate's cached
+				// plan-window reading); the key's part is its weight share of the
+				// account's used amount, the split splitExternalUsage applies.
 				fairShare := weight / 100 * dim.Limit
+				reading, ok := s.providerSaturation(pool.ConnectionID, poolProviderID, dim.Window)
+				if !ok {
+					accountDimensions = append(accountDimensions, map[string]any{
+						"unit": "percent", "window": dim.Window, "limit": dim.Limit,
+						"account": map[string]any{
+							"used": nil, "status": "unavailable", "reason": "not_available",
+						},
+						"yourShare": map[string]any{
+							"fairShare": fairShare, "consumed": nil, "remaining": nil,
+							"status": "unavailable", "reason": "percent_attribution_unavailable",
+						},
+					})
+					continue
+				}
+				accountUsed := reading.Used * dim.Limit
+				consumed := weight / 100 * accountUsed
+				account := map[string]any{
+					"used": accountUsed, "status": "ok",
+				}
+				if reading.ResetAt != "" {
+					account["resetAt"] = reading.ResetAt
+				}
 				accountDimensions = append(accountDimensions, map[string]any{
 					"unit": "percent", "window": dim.Window, "limit": dim.Limit,
-					"account": map[string]any{
-						"used": nil, "status": "unavailable", "reason": "not_available",
-					},
+					"account": account,
 					"yourShare": map[string]any{
-						"fairShare": fairShare, "consumed": nil, "remaining": nil,
-						"status": "unavailable", "reason": "store_unavailable",
+						"fairShare": fairShare, "consumed": consumed,
+						"remaining": math.Max(0, fairShare-consumed), "status": "ok",
 					},
 				})
+				if pool.MemberBreakdown {
+					view.Dimensions = append(view.Dimensions, map[string]any{
+						"unit": "percent", "window": dim.Window, "limit": dim.Limit,
+						"total": map[string]any{"used": accountUsed, "status": "ok"},
+					})
+				}
 				continue
 			}
 			limit := dim.Limit * float64(connections)

@@ -3,7 +3,6 @@ package proxy
 import (
 	"strings"
 
-	"github.com/ziuus/goroute/pkg/catalog"
 	"github.com/ziuus/goroute/pkg/config"
 	"github.com/ziuus/goroute/pkg/quota"
 )
@@ -56,11 +55,11 @@ func (s *Server) syncQuotaCombos(poolID string) {
 		if poolProvider == "" {
 			poolProvider = provider
 		}
-		entry := catalog.FindEntry(provider)
-		if entry == nil {
-			continue
-		}
-		for _, model := range entry.Models {
+		// Refresh the connection's live model list first; the combos below use the
+		// synced list (src/lib/db/models.ts syncedAvailableModels), falling back
+		// to the provider registry when nothing has been synced.
+		s.refreshProviderModels(connection, provider)
+		for _, model := range s.providerModels(connection, provider) {
 			targets = append(targets, modelTarget{Model: model, Provider: provider, ConnID: connection})
 			desired[quota.QuotaModelName(groupName, provider, model)] = true
 		}

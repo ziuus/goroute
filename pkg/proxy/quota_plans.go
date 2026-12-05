@@ -252,11 +252,22 @@ func (s *Server) enforcePreview(keyID, poolID string, now time.Time) map[string]
 			continue
 		}
 		limit := dim.Limit * float64(connections)
-		total, perKey := s.poolConsumption(cfg, pool, dim, now)
-		consumed := perKey[keyID]
-		globalUsed := 0.0
-		if limit > 0 {
-			globalUsed = math.Min(1, total/limit)
+		var total, consumed, globalUsed float64
+		if dim.Unit == "percent" {
+			// Percent saturation is the provider account reading, 0..1
+			// (saturationSignals.getSaturation), and the key's part is its
+			// weight share of the account's used amount.
+			if reading, ok := s.providerSaturation(pool.ConnectionID, plan.Provider, dim.Window); ok {
+				globalUsed = math.Min(1, math.Max(0, reading.Used))
+				total = globalUsed * limit
+				consumed = weight / 100 * total
+			}
+		} else {
+			total, perKey := s.poolConsumption(cfg, pool, dim, now)
+			consumed = perKey[keyID]
+			if limit > 0 {
+				globalUsed = math.Min(1, total/limit)
+			}
 		}
 		entry := fairShareDimension{
 			Unit: dim.Unit, Window: dim.Window, Limit: limit,

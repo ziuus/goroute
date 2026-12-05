@@ -85,6 +85,7 @@ type Server struct {
 	planStore        *quota.PlanStore
 	ledger           *quota.ConsumptionStore
 	comboStore       *quota.ComboStore
+	providerState    *quota.ProviderStateStore
 	quotaDataDir     string
 	videoBridgeToken string
 	videoDrilldown   *modalityDrilldownStore
@@ -114,6 +115,7 @@ func NewServer(r *router.Router, limiter *quota.Limiter, enableDashboard bool) *
 		poolStore:        quota.NewPoolStore(),
 		planStore:        quota.NewPlanStore(),
 		comboStore:       quota.NewComboStore(),
+		providerState:    quota.NewProviderStateStore(),
 		videoBridgeToken: newVideoBridgeBrokerToken(),
 		videoDrilldown:   newModalityDrilldownStore(),
 	}

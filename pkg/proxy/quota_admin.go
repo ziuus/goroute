@@ -385,6 +385,16 @@ func (s *Server) handleQuotaPoolUsage(w http.ResponseWriter, r *http.Request) {
 		}
 		limit := dim.Limit * float64(connections)
 		total, perKey := s.poolConsumption(cfg, pool, dim, now)
+		if dim.Unit == "percent" {
+			total = 0
+			perKey = map[string]float64{}
+			if reading, ok := s.providerSaturation(pool.ConnectionID, plan.Provider, dim.Window); ok {
+				total = math.Min(1, math.Max(0, reading.Used)) * limit
+				for _, allocation := range pool.Allocations {
+					perKey[allocation.APIKeyID] = allocation.Weight / 100 * total
+				}
+			}
+		}
 		entries := make([]map[string]any, 0, len(pool.Allocations))
 		for i, allocation := range pool.Allocations {
 			consumed := perKey[allocation.APIKeyID]

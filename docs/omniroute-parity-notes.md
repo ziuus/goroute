@@ -58,18 +58,85 @@ Consumption and plan sources:
 
 Remaining differences (recorded, not stubs):
 
-- Percent-plan account windows are reported `unavailable` /
-  `not_available`, because OmniRoute's figure is a provider read:
-  `attributePercentDimension` fetches `readAccountSaturation(connectionId,
-  provider, window)` and `readPlanWindow(...)` from the provider's account
-  quota (`src/lib/quota/percentAttribution.ts:219-222`). GoRoute does not fetch
-  provider account quotas, so it cannot invent that number.
-- The pool ``globalUsedPercent`` for a percent preview/usage is the pool-local
-  consumed/limit ratio instead of that provider saturation reading (same
-  `percentAttribution.ts:219-222` source); countable dimensions are exact.
+- Percent attribution is not split into internal/external parts: OmniRoute
+  keeps a per-(pool, connection, window) attribution book with revision
+  compare-and-set (`src/lib/quota/percentLedger.ts`,
+  `percentAttribution.ts:144-165`) fed by every proxied request, and reports
+  `internalByKey` separately from the external split. GoRoute has no
+  percent-attribution book, so it attributes the provider account figure by
+  the pool's weights using OmniRoute's own external split rule
+  (`splitExternalUsage`, `percentAttribution.ts:55-68`). The account bar,
+  `globalUsedPercent`, clamp and units are the provider values.
+- Providers without a GoRoute usage probe fail open to 0 exactly like a failed
+  `getSaturation` read (`saturationSignals.ts:676-690`). OmniRoute covers them
+  through the per-provider `getUsageForProvider` dispatcher
+  (`open-sse/services/usage.ts:139` and its `usage/*` leaves), an
+  operator-configured `quotaEndpoint` for compatible nodes
+  (`usage/openaiCompatible.ts:11-25`), and token/rate-limit response headers
+  (`saturationSignals.ts:200-300`). GoRoute probes the Claude and Codex account
+  endpoints natively and does not implement the remaining per-provider leaves
+  or the header-only signal, so those providers read 0.
 - Management auth: OmniRoute's `requireManagementAuth` accepts a dashboard
   session or the CLI token. GoRoute's admin group requires a valid virtual key
   (`compatAuthorize`), the same credential the rest of the compat surface uses.
+
+### Provider account state: percent windows and synced models
+
+`pkg/quota/provider_state.go` is a persistent per-connection snapshot beside the
+other quota stores (`provider_state.json`, atomic temp+rename). It holds:
+
+- `windows`: for every percent plan window, `used` as a fraction 0..1 and the
+  provider reset time. This is OmniRoute's saturation cache entry
+  (`src/lib/quota/saturationSignals.ts:60-70`) and plan-window reading
+  (`src/lib/quota/planWindowReading.ts:130-146`). The TTL is the same 30
+  seconds (`CACHE_TTL_MS`, `saturationSignals.ts:60-62`; overridable in GoRoute
+  with `GOROUTE_SATURATION_TTL_MS`), and a window with no fresh reading is
+  reported `unavailable` rather than zero.
+- `models` + `modelsFetchedAt`: the connection's synced model list, the
+  `syncedAvailableModels` row OmniRoute stores per provider+connection
+  (`src/lib/db/models.ts:461-478`) with the 30-day freshness rule
+  (`src/lib/db/models/syncedCatalogFreshness.ts:1-13`).
+
+Probes (`pkg/proxy/provider_probe.go`) use the endpoints and fields OmniRoute
+probes:
+
+- `claude` / `anthropic`: `GET <origin>/api/oauth/usage` with the bearer
+  credential, reading `five_hour.utilization` and `seven_day.utilization`
+  (percent used 0..100, divided by 100 and clamped 0..1; the weekly figure also
+  serves a `monthly` plan window). This is
+  `saturationSignals.ts:428-520` over `usage/claude.ts:44-60,119-142` and
+  `planWindowReading.ts:130-146`.
+- `codex`: `GET <origin>/backend-api/wham/usage`, reading
+  `rate_limit.primary_window.used_percent` (5h) and
+  `rate_limit.secondary_window.used_percent` (weekly)
+  (`codexQuotaFetcher.ts:45`, `codexQuotaParser.ts:105-130`,
+  `saturationSignals.ts:306-345`).
+
+The read is lazy: any percent reader calls the probe when the snapshot is older
+than the saturation TTL, exactly like `getSaturationEntry`
+(`saturationSignals.ts:640-676`); a failed read keeps the previous snapshot and
+the reader fails open to 0. The model list is refreshed when a pool is created
+or updated and on startup when the stored list is missing or stale, matching
+OmniRoute's create-time trigger (`autoModelSyncTrigger.ts:1-30`) and 6-hour sync
+cycle (`src/shared/services/modelSyncScheduler.ts:19,283-330`).
+
+Percent readers now use the snapshot, not a placeholder:
+
+- `/v1/me/quota/{provider}` account windows report `account.used =
+  saturation × limit` and `yourShare.consumed = weight / 100 × account.used`
+  with the provider's reset time, or `unavailable` /
+  `percent_attribution_unavailable` when no fresh reading exists.
+- `/api/quota/pools/{id}/usage` percent dimensions report
+  `consumedTotal = saturation × limit` and the same weight split per key.
+- `/api/quota/preview` feeds `consumedTotal` and `globalUsedPercent` from the
+  provider saturation (`percentAttribution.ts:219-222`), so a saturated
+  account blocks with `Provider <provider> quota window is saturated`.
+
+Managed combos use the synced list: `syncQuotaCombos` refreshes the connection
+models and mints one combo per synced model, falling back to the provider
+registry only when nothing fresh was ever synced (the same union
+`quotaCombos.ts:97-107` starts from). An upstream shrink changes the desired
+set, so the removed ids are pruned; deleting the pool removes the rest.
 
 ### The consumption ledger and the proxy write path
 

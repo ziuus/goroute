@@ -24,6 +24,10 @@ func (s *Server) attachQuotaData() {
 		s.planStore = quota.NewPlanStore()
 	}
 	_ = s.planStore.SetPersistence(filepath.Join(dir, "provider_plans.json"))
+	if s.providerState == nil {
+		s.providerState = quota.NewProviderStateStore()
+	}
+	_ = s.providerState.SetPersistence(filepath.Join(dir, "provider_state.json"))
 
 	ledgerPath := filepath.Join(dir, "quota_consumption.db")
 	if s.ledger == nil || s.quotaDataDir != ledgerPath {
