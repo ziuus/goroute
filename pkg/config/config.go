@@ -63,6 +63,7 @@ type VirtualKey struct {
 	Key             string    `yaml:"key" json:"key"` // e.g. "sk-goroute-..."
 	IsActive        bool      `yaml:"is_active" json:"is_active"`
 	AllowedModels   []string  `yaml:"allowed_models,omitempty" json:"allowed_models,omitempty"`
+	AllowedQuotas   []string  `yaml:"allowed_quotas,omitempty" json:"allowed_quotas,omitempty"`
 	MaxRPM          int       `yaml:"max_rpm,omitempty" json:"max_rpm,omitempty"`
 	TotalTokensUsed int       `yaml:"total_tokens_used,omitempty" json:"total_tokens_used,omitempty"`
 	CreatedAt       time.Time `yaml:"created_at" json:"created_at"`

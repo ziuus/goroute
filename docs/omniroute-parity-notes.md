@@ -59,13 +59,65 @@ Remaining differences (recorded, not stubs):
   session or the CLI token. GoRoute's admin group requires a valid virtual key
   (`compatAuthorize`), the same credential the rest of the compat surface uses.
 
-Adjacent `/api/quota` resources are **not** ported yet, because they depend on
-OmniRoute subsystems GoRoute does not have: provider plans
-(`/api/quota/plans`, `/api/quota/plans/{connectionId}` over
-`src/lib/db/providerPlans.ts` + `planRegistry.ts`), the dry-run enforcement
-decision (`/api/quota/preview` over `enforceQuotaShare`), and `qtSd/` quota-key
-model ids (`/api/quota/keys/{id}/models` over `quotaKeyModels.ts`). Their
-absence is a known gap, not a stub: no GoRoute route answers for them.
+### Provider plans, dry-run preview and qtSd key models
+
+These adjacent `/api/quota` resources are ported (in `pkg/quota/plans.go` and
+`pkg/proxy/quota_plans.go`):
+
+- `GET /api/quota/plans` — the merged list from
+  `src/app/api/quota/plans/route.ts`: every catalog provider plan
+  (`src/lib/quota/planRegistry.ts`, source `auto`, `connectionId: null`) first,
+  replaced by a manual provider override when one exists, then non-catalog
+  manual plans. GoRoute stores manual plans in `PlanStore` (the
+  `provider_plans` table shape from `src/lib/db/providerPlans.ts`).
+- `GET|PUT|DELETE /api/quota/plans/{connectionId}` — manual lookup, upsert
+  (`PlanUpsertSchema`: `dimensions` non-empty, unit/window enums, positive
+  limit), and 204 delete that reverts to `auto`. `resolvePlan` precedence is
+  the same as `src/lib/quota/planResolver.ts`: manual override with dimensions,
+  then the catalog plan, then an empty manual plan. The provider for a
+  connection is `src/lib/quota/connectionProvider.ts`'s resolution over
+  GoRoute's configured connections, defaulting to `unknown`.
+- `GET /api/quota/preview` — `QuotaPreviewQuerySchema` validation
+  (`apiKeyId`, `poolId`, non-negative numeric estimates), 404 for an unknown
+  pool, then the read-only decision. `decideFairShare`
+  (`src/lib/quota/fairShare.ts`) is ported whole; the decision body is
+  `EnforceDecision` (`{kind:"allow", deprioritize?}` or
+  `{kind:"block", reason, httpStatus:429, retryAfterSeconds?}`) with
+  `enforceQuotaShare`'s reason strings (`enforce.ts:622-633`). It never
+  consumes. The `estimated*` inputs are accepted and validated but do not
+  affect the decision, exactly as `enforceQuotaShare` reads neither field
+  (`enforce.ts:231-245` only peeks the store).
+- `GET /api/quota/keys/{id}/models` — a key's `qtSd/<groupSlug>/<provider>/<model>`
+  ids. `quotaKeyScope` expands `allowed_quotas` to the groups of the named pools,
+  resolves each pool connection to its provider (the `quotaKey.ts` gate), and the
+  ids are built with `quotaModelNaming.ts`'s slugging rule over the catalog
+  models. `allowed_quotas` is a new GoRoute key field; a key with it also sees
+  these ids in `/v1/models` and as `availableModels` in `/v1/me/quota/{provider}`.
+
+There is no `/api/quota/qtSd/**` route in OmniRoute at this tip: the `qtSd/`
+surface is the model naming scheme plus the key-models route above (grep for
+`qtSd` finds only `src/lib/quota/quotaModelNaming.ts`, `quotaKeyModels.ts`,
+`quotaKey.ts`, `quotaCombos.ts` and the models catalog; `find src/app/api -path
+"*qtSd*"` is empty).
+
+How plan data now drives the other endpoints:
+
+- `/v1/me/quota/{provider}` builds its countable dimensions from
+  `resolvePlan(pool.connectionId, provider)`; `limit` is the plan limit times
+  the pool's connection count and `consumed`/`total` come from the key's (and
+  the pool's) request-log consumption for the dimension window. Percent
+  dimensions are reported as account windows under `accounts[]` with the
+  `unavailable`/`not_available` status the selfQuota schema defines, because
+  GoRoute has no provider account-quota snapshot. An empty plan falls back to
+  the key's `max_rpm` requests/hourly dimension.
+- `/api/quota/pools/{id}/usage` reports one entry per resolved plan dimension
+  with `limit × connections`, `consumedTotal` and `perKey`
+  (`consumed`, `fairShare`, `deficit`, `borrowing`), the `PoolUsageSnapshot`
+  shape from `src/lib/quota/types.ts:22-38`.
+- The preview and usage figures are computed from GoRoute's request log, which
+  is GoRoute's consumption record; OmniRoute reads its `quota_consumption`
+  store instead. `globalUsedPercent` is the pool-local consumed/limit ratio;
+  OmniRoute uses the provider saturation signal, which GoRoute does not fetch.
 
 ## Video-bridge drill-down: producer vs consumer
 

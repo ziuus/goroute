@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/ziuus/goroute/pkg/config"
 	"github.com/ziuus/goroute/pkg/quota"
 )
 
@@ -339,14 +341,48 @@ func (s *Server) handleQuotaPoolUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	if _, ok := s.poolStore.Get(id); !ok {
+	pool, ok := s.poolStore.Get(id)
+	if !ok {
 		compatAdminError(w, http.StatusNotFound, "Pool not found")
 		return
 	}
+	cfg, _ := config.Load(s.cfgPath)
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	now := time.Now().UTC()
+	plan := s.resolvedPlanForPool(cfg, pool)
+	connections := len(pool.ConnectionIDs)
+	if connections == 0 {
+		connections = 1
+	}
+	weights := effectiveWeights(pool.Allocations)
+	dimensions := make([]map[string]any, 0, len(plan.Dimensions))
+	for _, dim := range plan.Dimensions {
+		if !(dim.Limit > math.Nextafter(0, 1)) {
+			continue
+		}
+		limit := dim.Limit * float64(connections)
+		total, perKey := s.poolConsumption(cfg, pool, dim, now)
+		entries := make([]map[string]any, 0, len(pool.Allocations))
+		for i, allocation := range pool.Allocations {
+			consumed := perKey[allocation.APIKeyID]
+			fairShare := weights[i] / 100 * limit
+			deficit := math.Max(0, consumed-fairShare)
+			entries = append(entries, map[string]any{
+				"apiKeyId": allocation.APIKeyID, "consumed": consumed,
+				"fairShare": fairShare, "deficit": deficit, "borrowing": deficit > 0,
+			})
+		}
+		dimensions = append(dimensions, map[string]any{
+			"unit": dim.Unit, "window": dim.Window, "limit": limit,
+			"consumedTotal": total, "perKey": entries,
+		})
+	}
 	compatJSON(w, http.StatusOK, map[string]any{"usage": map[string]any{
 		"poolId":      id,
-		"generatedAt": time.Now().UTC().Format(time.RFC3339Nano),
-		"dimensions":  []any{},
+		"generatedAt": now.Format(time.RFC3339Nano),
+		"dimensions":  dimensions,
 	}})
 }
 

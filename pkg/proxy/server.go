@@ -82,6 +82,7 @@ type Server struct {
 	compatOnce       gosync.Once
 	compatData       *compatState
 	poolStore        *quota.PoolStore
+	planStore        *quota.PlanStore
 	videoBridgeToken string
 	videoDrilldown   *modalityDrilldownStore
 }
@@ -108,6 +109,7 @@ func NewServer(r *router.Router, limiter *quota.Limiter, enableDashboard bool) *
 		startTime:        time.Now(),
 		mux:              chi.NewRouter(),
 		poolStore:        quota.NewPoolStore(),
+		planStore:        quota.NewPlanStore(),
 		videoBridgeToken: newVideoBridgeBrokerToken(),
 		videoDrilldown:   newModalityDrilldownStore(),
 	}
@@ -1733,6 +1735,34 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			"root": "subq-snap-preview", "name": "SubQ Snap Preview", "type": "decisions",
 			"api_format": "systemone", "supported_endpoints": []string{"decisions"},
 		})
+	}
+
+	// Quota-shared keys additionally see their qtSd/<group>/<provider>/<model>
+	// virtual ids, as OmniRoute's /v1/models does for quota-exclusive keys.
+	if token := rawBearer(r); token != "" {
+		for i := range cfg.Keys {
+			key := &cfg.Keys[i]
+			if key.Key != token || len(key.AllowedQuotas) == 0 {
+				continue
+			}
+			now := time.Now().Unix()
+			for _, id := range s.quotaKeyModels(key) {
+				parts := strings.Split(id, "/")
+				ownedBy := "quota"
+				if len(parts) > 2 {
+					ownedBy = parts[2]
+				}
+				model := id
+				if len(parts) > 3 {
+					model = strings.Join(parts[3:], "/")
+				}
+				data = append(data, map[string]interface{}{
+					"id": id, "object": "model", "created": now, "owned_by": ownedBy,
+					"root": model, "quota_shared": true,
+				})
+			}
+			break
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

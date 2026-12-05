@@ -765,6 +765,15 @@ func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now
 		providerAlias = strings.ToLower(entry.Alias)
 		models = append(models, selfProviderModels(entry.ID)...)
 	}
+	// A quota-scoped key's availableModels are its qtSd ids (listQuotaKeyModels).
+	// The key is re-read from the config so a freshly granted quota scope is used.
+	for i := range cfg.Keys {
+		if cfg.Keys[i].ID != key.ID || len(cfg.Keys[i].AllowedQuotas) == 0 {
+			continue
+		}
+		models = s.quotaKeyModels(&cfg.Keys[i])
+		break
+	}
 	pools := []selfQuotaPool{}
 	blocks := []map[string]any{}
 	for _, pool := range s.poolStore.ListAll() {
@@ -820,7 +829,57 @@ func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now
 		if connections == 0 {
 			connections = 1
 		}
-		if key.MaxRPM > 0 {
+		// Dimensions come from the resolved provider plan (manual override, then
+		// the catalog registry), exactly as selfView.ts reads resolvePlan.
+		plan := s.planStore.Resolve(pool.ConnectionID, poolProviderID)
+		accountDimensions := []map[string]any{}
+		for _, dim := range plan.Dimensions {
+			if !(dim.Limit > math.Nextafter(0, 1)) {
+				continue
+			}
+			if dim.Unit == "percent" {
+				// Account windows are provider-reported; GoRoute has no account
+				// quota snapshot, so the bar and the key's part are unavailable
+				// rather than zero (the selfQuota status contract).
+				fairShare := weight / 100 * dim.Limit
+				accountDimensions = append(accountDimensions, map[string]any{
+					"unit": "percent", "window": dim.Window, "limit": dim.Limit,
+					"account": map[string]any{
+						"used": nil, "status": "unavailable", "reason": "not_available",
+					},
+					"yourShare": map[string]any{
+						"fairShare": fairShare, "consumed": nil, "remaining": nil,
+						"status": "unavailable", "reason": "store_unavailable",
+					},
+				})
+				continue
+			}
+			limit := dim.Limit * float64(connections)
+			fairShare := weight / 100 * limit
+			consumed := s.keyPoolConsumption(cfg, pool, key.ID, dim, now)
+			share := map[string]any{
+				"fairShare": fairShare, "consumed": consumed,
+				"remaining": math.Max(0, fairShare-consumed), "status": "ok",
+			}
+			if consent && policy != "soft" && policy != "burst" {
+				share["borrowAvailable"] = selfBorrowAvailable(pool, key.ID, limit, now)
+			}
+			dimension := map[string]any{
+				"unit": dim.Unit, "window": dim.Window, "limit": limit, "yourShare": share,
+			}
+			if pool.MemberBreakdown {
+				total, _ := s.poolConsumption(cfg, pool, dim, now)
+				dimension["total"] = map[string]any{
+					"used": total, "status": "ok",
+					"resetAt": now.Add(-windowDuration(dim.Window)).Add(windowDuration(dim.Window) -
+						time.Duration(now.Nanosecond())).Format(time.RFC3339Nano),
+				}
+			}
+			view.Dimensions = append(view.Dimensions, dimension)
+		}
+		// An empty plan falls back to the key's RPM plan dimension so an
+		// unconfigured provider still reports something enforceable.
+		if len(plan.Dimensions) == 0 && key.MaxRPM > 0 {
 			limit := float64(key.MaxRPM*60) * float64(connections)
 			fairShare := weight / 100 * limit
 			consumed := selfKeyProviderRequests(key.ID, providerID, providerAlias, now)
@@ -835,15 +894,23 @@ func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now
 				"unit": "requests", "window": "hourly", "limit": limit, "yourShare": share,
 			}
 			if pool.MemberBreakdown {
-				dimension["total"] = map[string]any{
-					"used": consumed, "status": "ok",
+				total, _ := s.poolConsumption(cfg, pool,
+					quota.QuotaDimension{Unit: "requests", Window: "hourly", Limit: limit}, now)
+				dimension["total"] = map[string]any{"used": total, "status": "ok",
 					"resetAt": now.Add(time.Hour - time.Duration(now.Minute())*time.Minute -
-						time.Duration(now.Second())*time.Second).Format(time.RFC3339Nano),
-				}
+						time.Duration(now.Second())*time.Second).Format(time.RFC3339Nano)}
 			}
 			view.Dimensions = append(view.Dimensions, dimension)
 		}
-		if pool.MemberBreakdown {
+		if len(accountDimensions) > 0 {
+			for slot := 1; slot <= connections; slot++ {
+				view.Accounts = append(view.Accounts, map[string]any{
+					"slot": slot, "label": "Account " + strconv.Itoa(slot),
+					"dimensions": accountDimensions,
+				})
+			}
+		}
+		if pool.MemberBreakdown && len(view.Accounts) == 0 {
 			view.Accounts = append(view.Accounts, map[string]any{
 				"slot": 1, "label": "Account 1", "dimensions": []any{},
 			})

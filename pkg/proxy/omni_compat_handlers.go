@@ -1269,6 +1269,12 @@ func (s *Server) registerOmniCompatRoutes() {
 	s.mux.Method(http.MethodPost, "/api/quota/groups", http.HandlerFunc(s.handleQuotaGroups))
 	s.mux.Method(http.MethodPatch, "/api/quota/groups/{id}", http.HandlerFunc(s.handleQuotaGroupByID))
 	s.mux.Method(http.MethodDelete, "/api/quota/groups/{id}", http.HandlerFunc(s.handleQuotaGroupByID))
+	s.mux.Method(http.MethodGet, "/api/quota/plans", http.HandlerFunc(s.handleQuotaPlans))
+	s.mux.Method(http.MethodGet, "/api/quota/plans/{connectionId}", http.HandlerFunc(s.handleQuotaPlanByConnection))
+	s.mux.Method(http.MethodPut, "/api/quota/plans/{connectionId}", http.HandlerFunc(s.handleQuotaPlanByConnection))
+	s.mux.Method(http.MethodDelete, "/api/quota/plans/{connectionId}", http.HandlerFunc(s.handleQuotaPlanByConnection))
+	s.mux.Method(http.MethodGet, "/api/quota/preview", http.HandlerFunc(s.handleQuotaPreview))
+	s.mux.Method(http.MethodGet, "/api/quota/keys/{id}/models", http.HandlerFunc(s.handleQuotaKeyModels))
 
 	// Modality-bridge video drill-down producer (internal loopback broker auth).
 	s.mux.Method(http.MethodPost, videoBridgeDrilldownPath, http.HandlerFunc(s.handleModalityVideoDrilldown))
