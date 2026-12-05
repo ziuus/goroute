@@ -69,6 +69,43 @@ func TestConfiguredAzureOpenAIProviderUsesDeploymentPath(t *testing.T) {
 	}
 }
 
+// Registry-declared headers travel with the request the way OmniRoute's
+// default executor sends them; a header set on the configured provider wins.
+func TestConfiguredProviderSendsRegistryHeaders(t *testing.T) {
+	var kiloEditor, meldFunding string
+	kilo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kiloEditor = r.Header.Get("X-KILOCODE-EDITORNAME")
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer kilo.Close()
+	meld := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		meldFunding = r.Header.Get("X-Meldport-Funding")
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer meld.Close()
+
+	ts := newReloadedServer(t, "providers:\n  - id: kilocode\n    type: openai\n    base_url: "+kilo.URL+
+		"\n    api_key: k\n  - id: meldport\n    type: openai\n    base_url: "+meld.URL+
+		"\n    api_key: m\n    headers:\n      X-Meldport-Funding: wallet\n")
+
+	if status, body := postJSON(t, ts.URL+"/api/providers/kilocode/test-model",
+		`{"model":"kilo-model"}`); status != http.StatusOK {
+		t.Fatalf("kilocode status = %d body = %s", status, body)
+	}
+	if kiloEditor != "OmniRoute" {
+		t.Errorf("X-KILOCODE-EDITORNAME = %q, want the registry value", kiloEditor)
+	}
+	if status, body := postJSON(t, ts.URL+"/api/providers/meldport/test-model",
+		`{"model":"meld-model"}`); status != http.StatusOK {
+		t.Fatalf("meldport status = %d body = %s", status, body)
+	}
+	if meldFunding != "wallet" {
+		t.Errorf("X-Meldport-Funding = %q, want the configured override", meldFunding)
+	}
+}
+
 // A needs_base row (SAP, Azure, 360ai, ...) must not be registered with an
 // empty endpoint: it is skipped with a precise reason until base_url is set.
 func TestNeedsBaseProviderIsNotRegisteredWithoutBaseURL(t *testing.T) {

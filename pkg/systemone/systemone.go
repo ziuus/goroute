@@ -7,6 +7,7 @@
 //	typesafe/<model>             api.typesafe.ai (native, always on)
 //	jev-* / (no model)           api.typesafe.ai default alias
 //	openrouter/<vendor>/<model>  OpenRouter alpha decisions (always on)
+//	subq/subq-snap-preview       SubQ decisions (always on)
 //	cloudflare-ai/<jev|clef|clef-flash>  Workers AI (SYSTEMONE_CLOUDFLARE_BACKEND_ENABLED)
 //	ollama-local/<model>         a local Ollama host (SYSTEMONE_OLLAMA_LOCAL_BACKEND_ENABLED)
 //
@@ -44,6 +45,12 @@ const (
 	// models hosted by OpenRouter.
 	OpenRouterDecisionsURL = "https://openrouter.ai/api/alpha/decisions"
 
+	// SubQBaseURL is SubQ's decisions-only provider base; the single model it
+	// serves is forwarded to SubQBaseURL + TypeSafePath.
+	SubQBaseURL = "https://api.subq.ai"
+	// SubQDefaultModel is the only model SubQ's registry entry advertises.
+	SubQDefaultModel = "subq-snap-preview"
+
 	// CloudflareAPIBase is the Workers AI account base. The account id and the
 	// per-model path are appended per request.
 	CloudflareAPIBase = "https://api.cloudflare.com/client/v4/accounts"
@@ -79,6 +86,8 @@ const (
 	BackendTypeSafe Backend = "typesafe"
 	// BackendOpenRouter is OpenRouter's alpha decisions endpoint.
 	BackendOpenRouter Backend = "openrouter"
+	// BackendSubQ is SubQ's decisions-only service.
+	BackendSubQ Backend = "subq"
 	// BackendCloudflare is Cloudflare Workers AI (Jev on AI Gateway, Clef on
 	// Workers AI neurons).
 	BackendCloudflare Backend = "cloudflare"
@@ -243,6 +252,14 @@ func ResolveModel(model string) (Target, error) {
 			Model:      id,
 		}, nil
 	}
+	if trimmed == "subq/"+SubQDefaultModel {
+		return Target{
+			Backend:    BackendSubQ,
+			ProviderID: "subq",
+			URL:        SubQBaseURL + TypeSafePath,
+			Model:      SubQDefaultModel,
+		}, nil
+	}
 	if strings.HasPrefix(trimmed, "openrouter/") {
 		id := strings.TrimSpace(strings.TrimPrefix(trimmed, "openrouter/"))
 		if !validModel(id) {
@@ -301,8 +318,9 @@ func ResolveModel(model string) (Target, error) {
 		Status: http.StatusBadRequest,
 		Message: fmt.Sprintf(
 			"unknown decisions model %q: use \"typesafe/<model>\", a bare jev-* alias, "+
-				"\"openrouter/<vendor>/<model>\", \"cloudflare-ai/<jev|clef|clef-flash>\" "+
-				"(needs the %s feature flag), \"ollama-local/<model>\" (needs the %s feature flag), "+
+				"\"openrouter/<vendor>/<model>\", \"subq/subq-snap-preview\", "+
+				"\"cloudflare-ai/<jev|clef|clef-flash>\" (needs the %s feature flag), "+
+				"\"ollama-local/<model>\" (needs the %s feature flag), "+
 				"or \"<prefix>/<model>\" for a configured System One node",
 			model, FlagCloudflareBackend, FlagOllamaLocalBackend),
 	}
@@ -313,6 +331,10 @@ func ResolveModel(model string) (Target, error) {
 // https://api.typesafe.ai/v1 is normalized to the decisions path.
 func Endpoint(backend Backend, base string) string {
 	base = strings.TrimSpace(strings.TrimRight(base, "/"))
+	if backend == BackendSubQ {
+		// SubQ has one decisions endpoint; a connection row never changes it.
+		return SubQBaseURL + TypeSafePath
+	}
 	path := TypeSafePath
 	if backend == BackendOpenRouter {
 		path = "/api/alpha/decisions"

@@ -436,11 +436,11 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 			executable++
 		}
 	}
-	if entries != 416 {
-		t.Errorf("OmniRoute registry has %d rows, want 416", entries)
+	if entries != 424 {
+		t.Errorf("OmniRoute registry has %d rows, want 424", entries)
 	}
-	if executable < 415 {
-		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 415", executable, entries)
+	if executable < 423 {
+		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 423", executable, entries)
 	}
 
 	// TypeSafe is decisions-only, but it is executable: /v1/systemone forwards
@@ -453,6 +453,37 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 		}
 		if e.UnsupportedReason != "" {
 			t.Errorf("typesafe still carries a reason: %q", e.UnsupportedReason)
+		}
+	}
+
+	// SubQ is decisions-only like TypeSafe: /v1/systemone forwards its single
+	// model to api.subq.ai, never to a chat executor.
+	if e := FindEntry("subq"); e == nil || !e.Compatible || !e.Supported() {
+		t.Errorf("subq must execute through /v1/systemone, got %+v", e)
+	} else if e.Type != "systemone" || e.BaseURL != "https://api.subq.ai/v1/systemone" ||
+		e.AuthHeader != "bearer" {
+		t.Errorf("subq wire = type %q base %q auth %q", e.Type, e.BaseURL, e.AuthHeader)
+	}
+
+	// Registry header maps travel with every request (OmniRoute sends them on
+	// the default executor): funding selectors, editor tags, product tags.
+	headers := map[string]map[string]string{
+		"meldport":     {"X-Meldport-Funding": "promo"},
+		"kilocode":     {"X-KILOCODE-EDITORNAME": "OmniRoute"},
+		"megabrain":    {"X-KILOCODE-EDITORNAME": "OmniRoute", "X-KILOCODE-FEATURE": "omniroute"},
+		"openrouter":   {"HTTP-Referer": "https://endpoint-proxy.local", "X-Title": "Endpoint Proxy"},
+		"codebuddy-cn": {"X-Product": "SaaS", "User-Agent": "CLI/2.108.1 CodeBuddy/2.108.1"},
+	}
+	for id, want := range headers {
+		e := FindEntry(id)
+		if e == nil {
+			t.Errorf("%s missing from the catalog", id)
+			continue
+		}
+		for k, v := range want {
+			if e.Headers[k] != v {
+				t.Errorf("%s header %s = %q, want %q", id, k, e.Headers[k], v)
+			}
 		}
 	}
 

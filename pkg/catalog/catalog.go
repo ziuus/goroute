@@ -6,29 +6,32 @@ import (
 )
 
 type CatalogEntry struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Type           string `json:"type"`     // "openai", "mistral", "antigravity", "kiro", "codex", "copilot", "cursor"
-	Category       string `json:"category"` // "frontier", "inference", "gateway", "cloud", "asia", "local", "oauth"
-	BaseURL        string `json:"base_url"`
-	AuthType       string `json:"auth_type"` // "apikey", "oauth", "refresh_token", "none"
-	AuthHeader     string `json:"auth_header,omitempty"`
-	Alias          string `json:"alias,omitempty"`
-	Website        string `json:"website,omitempty"`
-	Format         string `json:"format,omitempty"`
-	Executor       string `json:"executor,omitempty"`
-	APIKind        string `json:"api_kind,omitempty"`       // OpenAI-compatible URL/auth quirk profile
-	NeedsBaseURL   bool   `json:"needs_base_url,omitempty"` // caller must supply the resource endpoint
-	Credential     string `json:"credential,omitempty"`     // api_key, oauth, cookie, no-auth, cli
-	AudioBaseURL   string `json:"audio_base_url,omitempty"`
-	AudioFormat    string `json:"audio_format,omitempty"`
-	ImageBaseURL   string `json:"image_base_url,omitempty"`
-	ImageStatusURL string `json:"image_status_url,omitempty"`
-	ImageProURL    string `json:"image_pro_url,omitempty"`
-	ImageFormat    string `json:"image_format,omitempty"`
-	VideoBaseURL   string `json:"video_base_url,omitempty"`
-	VideoStatusURL string `json:"video_status_url,omitempty"`
-	VideoFormat    string `json:"video_format,omitempty"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Type       string `json:"type"`     // "openai", "mistral", "antigravity", "kiro", "codex", "copilot", "cursor"
+	Category   string `json:"category"` // "frontier", "inference", "gateway", "cloud", "asia", "local", "oauth"
+	BaseURL    string `json:"base_url"`
+	AuthType   string `json:"auth_type"` // "apikey", "oauth", "refresh_token", "none"
+	AuthHeader string `json:"auth_header,omitempty"`
+	// Headers are static headers OmniRoute's registry sends with every request
+	// to this provider (editor names, product tags, funding selectors).
+	Headers        map[string]string `json:"headers,omitempty"`
+	Alias          string            `json:"alias,omitempty"`
+	Website        string            `json:"website,omitempty"`
+	Format         string            `json:"format,omitempty"`
+	Executor       string            `json:"executor,omitempty"`
+	APIKind        string            `json:"api_kind,omitempty"`       // OpenAI-compatible URL/auth quirk profile
+	NeedsBaseURL   bool              `json:"needs_base_url,omitempty"` // caller must supply the resource endpoint
+	Credential     string            `json:"credential,omitempty"`     // api_key, oauth, cookie, no-auth, cli
+	AudioBaseURL   string            `json:"audio_base_url,omitempty"`
+	AudioFormat    string            `json:"audio_format,omitempty"`
+	ImageBaseURL   string            `json:"image_base_url,omitempty"`
+	ImageStatusURL string            `json:"image_status_url,omitempty"`
+	ImageProURL    string            `json:"image_pro_url,omitempty"`
+	ImageFormat    string            `json:"image_format,omitempty"`
+	VideoBaseURL   string            `json:"video_base_url,omitempty"`
+	VideoStatusURL string            `json:"video_status_url,omitempty"`
+	VideoFormat    string            `json:"video_format,omitempty"`
 	// Specialty endpoints: a provider may serve chat and also expose one or
 	// more of these families. Entries whose Type is one of the specialty types
 	// are reached only through that endpoint.

@@ -97,6 +97,10 @@ OPENAI_PROFILES = {
     # (native api.typesafe.ai wire), never from a chat executor.
     "typesafe": dict(base="https://api.typesafe.ai", auth="bearer", type="systemone",
                      format="systemone"),
+    # Decisions-only provider: the SubQ registry row is dispatched from
+    # POST /v1/systemone (api.subq.ai/v1/systemone), never a chat executor.
+    "subq": dict(base="https://api.subq.ai/v1/systemone", auth="bearer", type="systemone",
+                 format="systemone"),
     "clarifai": dict(base="https://api.clarifai.com/v2/ext/openai/v1", auth="authorization-key"),
     "cliproxyapi": dict(base="http://127.0.0.1:8317/v1", auth="bearer"),
     "datarobot": dict(base="https://app.datarobot.com", kind="datarobot", auth="bearer"),
@@ -251,9 +255,25 @@ def collect_url_constants(root):
     return consts
 
 
+def collect_string_constants(root):
+    """Exported string constants used inside registry header maps, e.g.
+    `headers: { "User-Agent": CODEBUDDY_CN_USER_AGENT }`."""
+    consts = {}
+    for dp, _, files in os.walk(os.path.join(root, "open-sse/config")):
+        for fn in files:
+            if not fn.endswith(".ts"):
+                continue
+            text = open(os.path.join(dp, fn), encoding="utf-8").read()
+            for m in re.finditer(
+                    r'export const ([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=]+?)?\s*=\s*"([^"]*)"', text):
+                consts.setdefault(m.group(1), m.group(2))
+    return consts
+
+
 def parse_registry(root):
     reg_root = os.path.join(root, "open-sse/config/providers/registry")
     url_consts = collect_url_constants(root)
+    string_consts = collect_string_constants(root)
     reg = {}
     for dp, _, files in os.walk(reg_root):
         if "index.ts" not in files:
@@ -268,6 +288,48 @@ def parse_registry(root):
             cb = balanced(text, cm.end() - 1, "{", "}")
             if cb:
                 const_bodies[cm.group(1)] = cb
+
+        # Local string constants feed template-literal endpoints, e.g.
+        # `const API_ROOT = "https://api.nova.amazon.com/v1"` used as
+        # baseUrl: `${API_ROOT}/chat/completions`.
+        file_consts = dict(url_consts)
+        for cm in re.finditer(r'\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]+)"', text):
+            file_consts.setdefault(cm.group(1), cm.group(2))
+
+        def resolve_url(value):
+            """Substitute ${CONST} references a local template literal uses."""
+            for _ in range(4):
+                if "${" not in value:
+                    break
+                value = re.sub(
+                    r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}',
+                    lambda mm: file_consts.get(mm.group(1), mm.group(0)), value)
+            return "" if "${" in value else value
+
+        def parse_headers(body):
+            """Static headers every request to this provider carries, e.g.
+            `headers: { "X-KILOCODE-EDITORNAME": "OmniRoute" }`. Only the entry's
+            own two-space-indented map is read; nested alternate formats have
+            their own transport."""
+            hm = re.search(r'^  headers:\s*\{', body, re.M)
+            if not hm:
+                return {}
+            hb = balanced(body, hm.end() - 1, "{", "}")
+            if not hb:
+                return {}
+            out = {}
+            pattern = (r'(?:"([^"]+)"|\'([^\']+)\'|([A-Za-z0-9_-]+))\s*:\s*'
+                       r'(?:"([^"]*)"|`([^`]*)`|([A-Za-z_][A-Za-z0-9_.]*))')
+            for km in re.finditer(pattern, hb):
+                key = km.group(1) or km.group(2) or km.group(3)
+                if km.group(4) is not None:
+                    out[key] = km.group(4)
+                elif km.group(5) is not None:
+                    out[key] = resolve_url(km.group(5))
+                else:
+                    name = km.group(6)
+                    out[key] = file_consts.get(name) or string_consts.get(name, "")
+            return {k: v for k, v in out.items() if v}
 
         # A file may declare more than one RegistryEntry (e.g. mlx ships two).
         # Parse only those object bodies so model-level `id:` fields and helper
@@ -293,6 +355,10 @@ def parse_registry(root):
             fmt = field("format")
             base = field("baseUrl")
             if not base:
+                template = re.search(r'^\s*baseUrl:\s*`([^`]+)`', body, re.M)
+                if template:
+                    base = resolve_url(template.group(1))
+            if not base:
                 ref = re.search(r'^\s*baseUrl:\s*([A-Z][A-Z0-9_]*)\s*,', body, re.M)
                 if ref:
                     base = url_consts.get(ref.group(1), "")
@@ -303,6 +369,11 @@ def parse_registry(root):
                     fm = re.search(r'^\s*%s:\s*"([^"]+)"' % member.group(2), target, re.M)
                     if fm:
                         base = fm.group(1)
+                    else:
+                        fm = re.search(r'^\s*%s:\s*`([^`]+)`' % member.group(2), target,
+                                       re.M)
+                        if fm:
+                            base = resolve_url(fm.group(1))
             local = field("localDefault")
             auth_header = field("authHeader")
             auth_type = field("authType")
@@ -331,7 +402,8 @@ def parse_registry(root):
 
             reg[pid] = dict(id=pid, format=fmt, base=normalized,
                             auth_header=auth_header, auth_type=auth_type,
-                            alias=alias, executor=executor, models=models[:60])
+                            alias=alias, executor=executor, models=models[:60],
+                            headers=parse_headers(body))
     return reg
 
 
@@ -838,6 +910,7 @@ def main():
             moderation_auth_type=(mod.get("auth_type") if mod else ""),
             moderation_format=(mod.get("format") if mod else ""),
             moderation_models=(mod.get("models") if mod else []),
+            headers=(r.get("headers") or {}),
             music_url=(mus.get("base") if mus else ""),
             music_status=(mus.get("status") if mus else ""),
             music_format=(mus.get("format") if mus else ""),
@@ -955,6 +1028,10 @@ def main():
             if r[key + "_models"]:
                 lines.append("\t\t%sModels: []string{%s}," % (family, ", ".join(
                     '"%s"' % quote(m) for m in r[key + "_models"][:40])))
+        if r["headers"]:
+            rendered = ", ".join('"%s": "%s"' % (quote(k), quote(v))
+                                 for k, v in sorted(r["headers"].items()))
+            lines.append("\t\tHeaders: map[string]string{%s}," % rendered)
         if r["credential"]:
             lines.append('\t\tCredential: "%s",' % quote(r["credential"]))
         if r["free"]:

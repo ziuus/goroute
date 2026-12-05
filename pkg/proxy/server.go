@@ -4305,9 +4305,15 @@ func (s *Server) Reload() error {
 			}
 			authHeader := "bearer"
 			apiKind := ""
+			// Registry headers (editor/product/funding selectors OmniRoute always
+			// sends) are defaults; the configured provider's headers win.
+			requestHeaders := map[string]string{}
 			if entry := catalog.FindEntry(pCfg.ID); entry != nil {
 				if entry.AuthHeader != "" {
 					authHeader = entry.AuthHeader
+				}
+				for k, v := range entry.Headers {
+					requestHeaders[k] = v
 				}
 				apiKind = entry.APIKind
 				if entry.NeedsBaseURL && baseURL == "" {
@@ -4315,10 +4321,13 @@ func (s *Server) Reload() error {
 					continue
 				}
 			}
+			for k, v := range pCfg.Headers {
+				requestHeaders[k] = v
+			}
 			if pCfg.Type == "mistral" {
-				prov = mistral.NewProviderWithKeys(pCfg.ID, baseURL, keys, pCfg.Headers)
+				prov = mistral.NewProviderWithKeys(pCfg.ID, baseURL, keys, requestHeaders)
 			} else {
-				prov = openai.NewProviderWithKind(pCfg.ID, baseURL, keys, pCfg.Headers, authHeader, apiKind)
+				prov = openai.NewProviderWithKind(pCfg.ID, baseURL, keys, requestHeaders, authHeader, apiKind)
 			}
 			for _, a := range pCfg.Accounts {
 				if a.APIKey != "" {

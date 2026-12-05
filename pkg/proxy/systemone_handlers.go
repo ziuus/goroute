@@ -247,6 +247,11 @@ func (s *Server) handleSystemOneModels(w http.ResponseWriter, r *http.Request) {
 	if !seen["typesafe/"+systemone.TypeSafeDefaultModel] {
 		add("typesafe", systemone.TypeSafeDefaultModel, "systemone")
 	}
+	// SubQ is decisions-only: its single model is listed while its connection
+	// exists, mirroring OmniRoute's active-provider catalog projection.
+	if findConfiguredProvider(cfg, "subq") != nil {
+		add("subq", systemone.SubQDefaultModel, "systemone")
+	}
 	if systemone.BackendEnabled(systemone.BackendCloudflare) {
 		for id := range systemone.CloudflareDecisionModels {
 			add("cloudflare-ai", id, "systemone")

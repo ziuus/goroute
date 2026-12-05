@@ -165,7 +165,8 @@ func TestSystemOneListsFlaggedBackends(t *testing.T) {
 	defer stub.Close()
 
 	ts := newReloadedServer(t, "providers:\n  - id: ollama-local\n    type: openai\n    base_url: "+stub.URL+"/v1\n"+
-		"  - id: openai\n    type: openai\n    base_url: http://127.0.0.1:1/v1\n    api_key: sk-openai\n")
+		"  - id: openai\n    type: openai\n    base_url: http://127.0.0.1:1/v1\n    api_key: sk-openai\n"+
+		"  - id: subq\n    type: systemone\n    base_url: https://api.subq.ai/v1/systemone\n    api_key: sq-key\n")
 
 	for _, path := range []string{"/v1/systemone", "/v1/systemone/models", "/api/v1/systemone"} {
 		resp, err := http.Get(ts.URL + path)
@@ -195,7 +196,7 @@ func TestSystemOneListsFlaggedBackends(t *testing.T) {
 				t.Errorf("%s row %+v is not a decisions row", path, row)
 			}
 		}
-		for _, want := range []string{"typesafe/jev-latest", "cloudflare-ai/jev", "cloudflare-ai/clef", "cloudflare-ai/clef-flash", "ollama-local/llama3.2:latest", "ollama-local/qwen3:8b", "openai/gpt-6-luna"} {
+		for _, want := range []string{"typesafe/jev-latest", "subq/subq-snap-preview", "cloudflare-ai/jev", "cloudflare-ai/clef", "cloudflare-ai/clef-flash", "ollama-local/llama3.2:latest", "ollama-local/qwen3:8b", "openai/gpt-6-luna"} {
 			if _, ok := ids[want]; !ok {
 				t.Errorf("%s is missing decisions model %q (got %v)", path, want, ids)
 			}
@@ -205,6 +206,37 @@ func TestSystemOneListsFlaggedBackends(t *testing.T) {
 		}
 		if ids["openai/gpt-6-luna"] != "decisions" {
 			t.Errorf("%s native decisions api_format = %q", path, ids["openai/gpt-6-luna"])
+		}
+		if ids["subq/subq-snap-preview"] != "systemone" {
+			t.Errorf("%s subq api_format = %q", path, ids["subq/subq-snap-preview"])
+		}
+	}
+}
+
+// SubQ has no connection by default, so its decisions model must not be
+// advertised until the operator adds one.
+func TestSystemOneSubQListedOnlyWhenConfigured(t *testing.T) {
+	ts := newReloadedServer(t, "providers: []\n")
+	resp, err := http.Get(ts.URL + "/v1/systemone/models")
+	if err != nil {
+		t.Fatalf("models: %v", err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.StatusCode, raw)
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatalf("body %s: %v", raw, err)
+	}
+	for _, row := range list.Data {
+		if strings.HasPrefix(row.ID, "subq/") {
+			t.Errorf("subq listed without a connection: %s", raw)
 		}
 	}
 }

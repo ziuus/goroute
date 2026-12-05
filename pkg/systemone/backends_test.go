@@ -333,6 +333,8 @@ func TestResolveModelBackends(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
+		{"subq/subq-snap-preview", BackendSubQ, "subq-snap-preview", false},
+		{"subq/other-model", "", "", true},
 		{"cloudflare-ai/jev", BackendCloudflare, "typesafe/jev", false},
 		{"cf/clef", BackendCloudflare, "clef", false},
 		{"cloudflare-ai/clef-flash", BackendCloudflare, "clef-flash", false},
@@ -354,6 +356,29 @@ func TestResolveModelBackends(t *testing.T) {
 		}
 		if target.Backend != tc.backend || target.Model != tc.want || target.ProviderID == "" {
 			t.Errorf("ResolveModel(%q) = %+v, want %s/%s", tc.model, target, tc.backend, tc.want)
+		}
+	}
+}
+
+// SubQ is a decisions-only provider: its single model posts to SubQ's own
+// /v1/systemone, never to a chat base the connection happens to carry.
+func TestSubQTarget(t *testing.T) {
+	target, err := ResolveModel("subq/" + SubQDefaultModel)
+	if err != nil {
+		t.Fatalf("ResolveModel: %v", err)
+	}
+	if target.Backend != BackendSubQ || target.ProviderID != "subq" || target.Model != SubQDefaultModel {
+		t.Errorf("target = %+v", target)
+	}
+	if target.URL != "https://api.subq.ai/v1/systemone" {
+		t.Errorf("url = %q", target.URL)
+	}
+	if !BackendEnabled(BackendSubQ) || FlagForBackend(BackendSubQ) != "" {
+		t.Error("subq is not flag-gated in OmniRoute")
+	}
+	for _, base := range []string{"", "https://api.subq.ai/v1/systemone", "https://elsewhere.example/v1"} {
+		if got := Endpoint(BackendSubQ, base); got != "https://api.subq.ai/v1/systemone" {
+			t.Errorf("Endpoint(subq, %q) = %q", base, got)
 		}
 	}
 }
