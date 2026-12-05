@@ -177,6 +177,18 @@ func (s *Server) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetLogByID looks up a log entry by ID in memory or SQLite
+// RecentLogs returns up to limit of the newest recorded requests, newest last.
+func RecentLogs(limit int) []RequestLog {
+	globalLogHub.mu.RLock()
+	defer globalLogHub.mu.RUnlock()
+	if limit <= 0 || limit > len(globalLogHub.logs) {
+		limit = len(globalLogHub.logs)
+	}
+	out := make([]RequestLog, limit)
+	copy(out, globalLogHub.logs[len(globalLogHub.logs)-limit:])
+	return out
+}
+
 func GetLogByID(id string) (RequestLog, bool) {
 	globalLogHub.mu.RLock()
 	for _, l := range globalLogHub.logs {

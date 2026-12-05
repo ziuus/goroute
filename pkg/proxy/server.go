@@ -79,6 +79,8 @@ type Server struct {
 	cfgPath         string
 	storePath       string
 	startTime       time.Time
+	compatOnce      gosync.Once
+	compatData      *compatState
 }
 
 func (s *Server) SetConfigPaths(cfgPath, storePath string) {
@@ -375,6 +377,10 @@ func (s *Server) setupRoutes() {
 
 	// Jina Foundation passthroughs (POST /v1/classify, /v1/segment)
 	s.registerJinaRoutes()
+
+	// OmniRoute support surfaces (explain, self-service, files, agents, leases,
+	// registered keys, plugin manifest, Muse Code, auto-combo candidates).
+	s.registerOmniCompatRoutes()
 
 	// Agent-to-Agent (A2A) protocol
 	s.registerA2ARoutes()
@@ -1705,10 +1711,28 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		models = []providers.ModelInfo{}
 	}
 
+	// OmniRoute's unified catalog also advertises the decisions-only models of
+	// an active connection (SubQ), tagged so chat pickers skip them.
+	data := make([]interface{}, 0, len(models)+1)
+	for _, model := range models {
+		data = append(data, model)
+	}
+	cfg, _ := config.Load(s.cfgPath)
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	if findConfiguredProvider(cfg, "subq") != nil {
+		data = append(data, map[string]interface{}{
+			"id": "subq/subq-snap-preview", "object": "model", "owned_by": "subq",
+			"root": "subq-snap-preview", "name": "SubQ Snap Preview", "type": "decisions",
+			"api_format": "systemone", "supported_endpoints": []string{"decisions"},
+		})
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"object": "list",
-		"data":   models,
+		"data":   data,
 	})
 }
 
