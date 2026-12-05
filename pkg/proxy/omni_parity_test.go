@@ -241,12 +241,7 @@ func TestSelfQuotaPoolsAndLending(t *testing.T) {
 	configYAML := compatTwoKeysYAML + "" // providers added below
 	configYAML = strings.Replace(configYAML, "providers: []\n",
 		"providers:\n  - id: openai\n    type: openai\n    base_url: https://api.openai.com/v1\n    api_key: sk-up\n", 1)
-	_, ts := newCompatServer(t, configYAML)
-	recordSelfLog(RequestLog{
-		ID: "quota-1", Model: "gpt-4o", Provider: "openai", StatusCode: 200,
-		InputTokens: 10, OutputTokens: 5, APIKeyID: "key_self",
-	})
-
+	srv, ts := newCompatServer(t, configYAML)
 	// No pool exists yet: the key is allocated nowhere, so the view is empty.
 	status, body := compatDo(t, http.MethodGet, ts.URL+"/v1/me/quota/openai", nil, selfAuth)
 	if status != http.StatusOK || !strings.Contains(body, `"pools":[]`) {
@@ -274,6 +269,13 @@ func TestSelfQuotaPoolsAndLending(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(body, `"memberBreakdown":true`) {
 		t.Fatalf("patch pool = %d %s", status, body)
 	}
+
+	// One completed request after the pool exists is recorded in the quota
+	// consumption ledger and shows up as the pool's used total.
+	srv.recordQuotaConsumption(RequestLog{
+		ID: "quota-1", Model: "gpt-4o", Provider: "openai", StatusCode: 200,
+		InputTokens: 10, OutputTokens: 5, APIKeyID: "key_self",
+	})
 
 	status, body = compatDo(t, http.MethodGet, ts.URL+"/v1/me/quota/openai", nil, selfAuth)
 	if status != http.StatusOK {

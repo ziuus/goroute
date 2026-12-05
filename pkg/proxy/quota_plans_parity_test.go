@@ -121,9 +121,11 @@ func TestQuotaPlansPreviewAndPlanDrivenUsage(t *testing.T) {
 	poolID := created.Pool.ID
 	compatDo(t, http.MethodPatch, base+"/pools/"+poolID, strings.NewReader(`{"memberBreakdown":true}`), adminAuth)
 
+	// Six completed codex requests through the spend-recorder path land in the
+	// persistent quota_consumption ledger.
 	for i := 0; i < 6; i++ {
-		recordSelfLog(RequestLog{
-			ID: fmt.Sprintf("plan-%d", i), Model: "gpt-5.5", Provider: "codex", StatusCode: 200,
+		srv.recordQuotaConsumption(RequestLog{
+			ID: fmt.Sprintf("plan-%d", i), Model: "codex/gpt-5.5", Provider: "codex", StatusCode: 200,
 			InputTokens: 10, OutputTokens: 5, APIKeyID: "key_self",
 		})
 	}
@@ -261,7 +263,8 @@ func TestQuotaKeyModelsParity(t *testing.T) {
 		t.Errorf("unauth key models = %d", status)
 	}
 
-	// Grant the key the pool through its config, then reload.
+	// Grant the key the pool through its config, then reload; the pool has no
+	// explicit group row, so combos use the pool-name fallback slug.
 	configYAML := strings.Replace(quotaPlanConfigYAML,
 		"    max_rpm: 60\n",
 		"    max_rpm: 60\n    allowed_quotas: [\""+created.Pool.ID+"\"]\n", 1)
@@ -273,7 +276,7 @@ func TestQuotaKeyModelsParity(t *testing.T) {
 	}
 
 	status, body = compatDo(t, http.MethodGet, base+"/keys/key_self/models", nil, adminAuth)
-	if status != http.StatusOK || !strings.Contains(body, `qtSd/groupdemo/codex/`) {
+	if status != http.StatusOK || !strings.Contains(body, `qtSd/sharedgroup/codex/`) {
 		t.Fatalf("key models = %d %s", status, body)
 	}
 	var models struct {
@@ -283,14 +286,14 @@ func TestQuotaKeyModelsParity(t *testing.T) {
 		t.Fatalf("key models body = %s (%v)", body, err)
 	}
 	for _, id := range models.Models {
-		if !strings.HasPrefix(id, "qtSd/groupdemo/codex/") {
+		if !strings.HasPrefix(id, "qtSd/sharedgroup/codex/") {
 			t.Errorf("quota model id = %s", id)
 		}
 	}
 
 	// /v1/models advertises the same virtual ids for the key.
 	status, body = compatDo(t, http.MethodGet, ts.URL+"/v1/models", nil, selfAuth)
-	if status != http.StatusOK || !strings.Contains(body, `"qtSd/groupdemo/codex/`) ||
+	if status != http.StatusOK || !strings.Contains(body, `"qtSd/sharedgroup/codex/`) ||
 		!strings.Contains(body, `"quota_shared":true`) {
 		t.Errorf("/v1/models = %d %s", status, body)
 	}

@@ -3,7 +3,11 @@ package quota
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"sync"
@@ -89,6 +93,19 @@ type PoolStore struct {
 	groupOrder []string
 	schedules  map[string][]map[string]any
 	now        func() time.Time
+	// path is the JSON snapshot this store persists to. It is empty for stores
+	// that are intentionally in-memory (unit tests).
+	path string
+}
+
+// poolSnapshot is the persisted form of the store: OmniRoute keeps these rows
+// in SQLite (quota_pools/quota_allocations/quota_groups/quota_schedules), so a
+// restarted GoRoute must reload them for the consumption ledger's pool ids to
+// keep resolving.
+type poolSnapshot struct {
+	Pools     []QuotaPool                 `json:"pools"`
+	Groups    []QuotaGroup                `json:"groups"`
+	Schedules map[string][]map[string]any `json:"schedules"`
 }
 
 // NewPoolStore returns an empty store.
@@ -99,6 +116,89 @@ func NewPoolStore() *PoolStore {
 		schedules: map[string][]map[string]any{},
 		now:       func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// SetPersistence points the store at a JSON snapshot and loads it when present.
+// Later mutations are written back atomically (temp file + rename), so quota
+// pools, groups and schedules survive a process restart like OmniRoute's
+// SQLite tables do.
+func (s *PoolStore) SetPersistence(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.path = path
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var snapshot poolSnapshot
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		return fmt.Errorf("load quota pools: %w", err)
+	}
+	s.pools = map[string]*QuotaPool{}
+	s.order = nil
+	for i := range snapshot.Pools {
+		pool := snapshot.Pools[i]
+		if pool.ID == "" {
+			continue
+		}
+		if len(pool.ConnectionIDs) == 0 {
+			pool.ConnectionIDs = []string{pool.ConnectionID}
+		}
+		s.pools[pool.ID] = &pool
+		s.order = append(s.order, pool.ID)
+	}
+	s.groups = map[string]*QuotaGroup{}
+	s.groupOrder = nil
+	for i := range snapshot.Groups {
+		group := snapshot.Groups[i]
+		if group.ID == "" {
+			continue
+		}
+		s.groups[group.ID] = &group
+		s.groupOrder = append(s.groupOrder, group.ID)
+	}
+	s.schedules = map[string][]map[string]any{}
+	for poolID, schedules := range snapshot.Schedules {
+		s.schedules[poolID] = schedules
+	}
+	return nil
+}
+
+// persistLocked writes the store snapshot. Callers hold s.mu.
+func (s *PoolStore) persistLocked() {
+	if s.path == "" {
+		return
+	}
+	snapshot := poolSnapshot{
+		Pools:     make([]QuotaPool, 0, len(s.order)),
+		Groups:    make([]QuotaGroup, 0, len(s.groupOrder)),
+		Schedules: s.schedules,
+	}
+	for _, id := range s.order {
+		if pool, ok := s.pools[id]; ok {
+			snapshot.Pools = append(snapshot.Pools, copyPool(pool))
+		}
+	}
+	for _, id := range s.groupOrder {
+		if group, ok := s.groups[id]; ok {
+			snapshot.Groups = append(snapshot.Groups, *group)
+		}
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, s.path)
 }
 
 func newUUID() string {
@@ -182,6 +282,7 @@ func (s *PoolStore) Create(input PoolCreate) QuotaPool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pool := s.insertLocked(input)
+	s.persistLocked()
 	return copyPool(pool)
 }
 
@@ -251,9 +352,13 @@ func (s *PoolStore) Ensure(input PoolCreate) (QuotaPool, bool, bool) {
 				pool.GroupID = input.GroupID
 			}
 		}
+		if updated {
+			s.persistLocked()
+		}
 		return copyPool(pool), false, updated
 	}
 	pool := s.insertLocked(input)
+	s.persistLocked()
 	return copyPool(pool), true, false
 }
 
@@ -284,6 +389,7 @@ func (s *PoolStore) Update(id string, input PoolUpdate) (QuotaPool, bool) {
 	if input.MemberBreakdown != nil {
 		pool.MemberBreakdown = *input.MemberBreakdown
 	}
+	s.persistLocked()
 	return copyPool(pool), true
 }
 
@@ -303,6 +409,7 @@ func (s *PoolStore) Delete(id string) bool {
 		}
 	}
 	s.order = next
+	s.persistLocked()
 	return true
 }
 
@@ -320,6 +427,7 @@ func (s *PoolStore) SetPoolLending(poolID, apiKeyID string, percent int, until *
 		}
 		pool.Allocations[i].LendingPercent = percent
 		pool.Allocations[i].LendingUntil = until
+		s.persistLocked()
 		return true
 	}
 	return false
@@ -347,6 +455,7 @@ func (s *PoolStore) CreateGroup(name string) QuotaGroup {
 	group := &QuotaGroup{ID: newUUID(), Name: name, CreatedAt: s.now().Format(time.RFC3339Nano)}
 	s.groups[group.ID] = group
 	s.groupOrder = append(s.groupOrder, group.ID)
+	s.persistLocked()
 	return *group
 }
 
@@ -359,6 +468,7 @@ func (s *PoolStore) RenameGroup(id, name string) (QuotaGroup, bool) {
 		return QuotaGroup{}, false
 	}
 	group.Name = name
+	s.persistLocked()
 	return *group, true
 }
 
@@ -397,6 +507,7 @@ func (s *PoolStore) DeleteGroup(id string) error {
 		}
 	}
 	s.groupOrder = next
+	s.persistLocked()
 	return nil
 }
 
@@ -430,6 +541,7 @@ func (s *PoolStore) ReplaceSchedules(poolID string, schedules []map[string]any) 
 		stored = append(stored, copied)
 	}
 	s.schedules[poolID] = stored
+	s.persistLocked()
 }
 
 func formatFloat(v float64) string {

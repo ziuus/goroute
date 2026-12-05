@@ -96,4 +96,5 @@ func (s *Server) recordRequest(r *http.Request, entry RequestLog) {
 		}
 	}
 	RecordRequest(entry)
+	s.recordQuotaConsumption(entry)
 }

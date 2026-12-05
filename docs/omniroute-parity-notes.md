@@ -44,20 +44,79 @@ the calling key's allocations from that same store, the way
   `lendingUntil` onto its allocation in the store, requires a `consent` pool
   for a positive percentage, and returns the refreshed view.
 
+Consumption and plan sources:
+
+- `consumed` is the key's sliding-window value in GoRoute's
+  `quota_consumption` ledger and `total` is the pool-wide sum for the same
+  dimension, exactly the reads `selfView.ts:363` (`store.peek`) and
+  `selfView.ts:382` (`store.poolConsumedTotal`) perform. The ledger schema is
+  `src/lib/db/migrations/078_quota_consumption.sql:11-18` and the sliding
+  window formula is `src/lib/quota/sqliteQuotaStore.ts:70-81`.
+- `PATCH /v1/me/quota/{provider}` writes the key's `lendingPercent` /
+  `lendingUntil` onto its allocation in the store, requires a `consent` pool
+  for a positive percentage, and returns the refreshed view.
+
 Remaining differences (recorded, not stubs):
 
-- OmniRoute's plan dimensions come from the provider plan resolver and account
-  quota snapshots. GoRoute has no provider-plan catalog, so the countable
-  dimension is `requests/hourly` with `limit = key.max_rpm × 60 ×
-  connectionCount` and `consumed` from the key's own request log for that
-  provider in the last hour. Pools with no `max_rpm` plan show no dimensions,
-  as `selfView.ts` skips placeholder dimensions.
-- `usage`/`log` answer with the route's "no plan dimensions configured"
-  fallback (`{usage:{poolId,generatedAt,dimensions:[]}}`) and no events,
-  because GoRoute keeps no `quota_consumption` ledger.
+- Percent-plan account windows are reported `unavailable` /
+  `not_available`, because OmniRoute's figure is a provider read:
+  `attributePercentDimension` fetches `readAccountSaturation(connectionId,
+  provider, window)` and `readPlanWindow(...)` from the provider's account
+  quota (`src/lib/quota/percentAttribution.ts:219-222`). GoRoute does not fetch
+  provider account quotas, so it cannot invent that number.
+- The pool ``globalUsedPercent`` for a percent preview/usage is the pool-local
+  consumed/limit ratio instead of that provider saturation reading (same
+  `percentAttribution.ts:219-222` source); countable dimensions are exact.
 - Management auth: OmniRoute's `requireManagementAuth` accepts a dashboard
   session or the CLI token. GoRoute's admin group requires a valid virtual key
   (`compatAuthorize`), the same credential the rest of the compat surface uses.
+
+### The consumption ledger and the proxy write path
+
+`pkg/quota/consumption_store.go` is a SQLite port of `quota_consumption`
+(`src/lib/db/migrations/078_quota_consumption.sql:11-18`): primary key
+`(api_key_id, dimension_key, bucket_index)`, `dimension_key =
+"<poolId>:<unit>:<window>"` and `bucket_index = floor(now_ms / window_ms)`
+with `WINDOW_MS` from `src/lib/quota/dimensions.ts:69-75`. `Consume` is the
+same atomic `INSERT ... ON CONFLICT DO UPDATE` as
+`src/lib/db/quotaConsumption.ts:96-118`; `Peek`, `PoolConsumedTotal`,
+`listConsumptionForPool` and the GC boundary (`updated_at < threshold`) mirror
+`src/lib/quota/sqliteQuotaStore.ts:111-137` and
+`src/lib/db/quotaConsumption.ts:170-274`. It lives in
+`<config dir>/quota_consumption.db`, so the counters survive a restart.
+
+The write path is GoRoute's `recordRequest` → `recordQuotaConsumption`
+(`pkg/proxy/quota_ledger.go`), the port of OmniRoute's post-response
+`scheduleQuotaShareConsumption` → `scheduleRecordConsumption` →
+`recordConsumption` chain (`open-sse/handlers/chatCore/quotaShareConsumption.ts`,
+`src/lib/quota/spendRecorder.ts`, `src/lib/quota/enforce.ts:350-...`). For a
+successful proxied request it finds every pool that allocates the key and
+whose member connection resolves to the request's provider, resolves that
+pool's plan, and adds one request, `prompt_tokens + completion_tokens` tokens
+(`spendRecorder.ts:50-64`) and the priced USD to each countable dimension.
+A pool with no plan dimensions records the `requests/hourly` fallback the self
+view reports. Percent dimensions are never counted (they are provider reads).
+
+Readers, all against the ledger:
+
+- `/v1/me/quota/{provider}` — `poolConsumption`/`keyPoolConsumption` in
+  `pkg/proxy/quota_plans.go` use `PoolConsumedTotal` and `Peek`.
+- `GET /api/quota/pools/{id}/usage` — `consumedTotal` from
+  `buildPoolUsageSnapshot`'s sum of per-key peeks, `perKey` with the signed
+  deficit and `borrowing = consumed > fairShare`
+  (`src/lib/quota/poolUsageSnapshot.ts:29-64`).
+- `GET /api/quota/preview` — `consumedTotal` from `poolConsumedTotal` and the
+  key's own `peek`, the same two reads `enforceQuotaShare` performs
+  (`src/lib/quota/enforce.ts:254-272`).
+- `GET /api/quota/pools/{id}/log` — `listConsumptionForPool`
+  (`src/app/api/quota/pools/[id]/log/route.ts`), with `limit` default 50 and
+  max 200.
+
+Pool rows, groups, schedules and manual plans are persisted next to the ledger
+(`quota_pools.json`, `provider_plans.json`) as GoRoute's stand-in for
+OmniRoute's SQLite tables (`src/lib/db/quotaPools.ts`, `quotaGroups.ts`,
+`quotaSchedules.ts`, `providerPlans.ts`), so a restarted server reports the same
+per-key and pool totals.
 
 ### Provider plans, dry-run preview and qtSd key models
 
@@ -87,12 +146,21 @@ These adjacent `/api/quota` resources are ported (in `pkg/quota/plans.go` and
   consumes. The `estimated*` inputs are accepted and validated but do not
   affect the decision, exactly as `enforceQuotaShare` reads neither field
   (`enforce.ts:231-245` only peeks the store).
-- `GET /api/quota/keys/{id}/models` — a key's `qtSd/<groupSlug>/<provider>/<model>`
-  ids. `quotaKeyScope` expands `allowed_quotas` to the groups of the named pools,
-  resolves each pool connection to its provider (the `quotaKey.ts` gate), and the
-  ids are built with `quotaModelNaming.ts`'s slugging rule over the catalog
-  models. `allowed_quotas` is a new GoRoute key field; a key with it also sees
-  these ids in `/v1/models` and as `availableModels` in `/v1/me/quota/{provider}`.
+- `GET /api/quota/keys/{id}/models` — a key's managed combo names.
+  `syncQuotaCombos` is the port of `src/lib/quota/quotaCombos.ts:176-316`: for
+  every member connection it resolves the provider, unions the provider
+  registry's model ids (`quotaCombos.ts:97-107`), and upserts one combo per
+  model named `qtSd/<groupSlug>/<provider>/<model>` (the group name, falling
+  back to the pool name, `quotaCombos.ts:63-77`) with one pinned model step per
+  connection, `weight: 100`, strategy `quota-share` and `isHidden: true`
+  (`quotaCombos.ts:250-274`). Pool create/update/delete and group rename call
+  the sync/prune (`quotaCombos.ts:277-316` and `369-441`). The key-models route
+  is `listQuotaKeyModels` (`quotaKeyModels.ts:50-70`): scope slugs from
+  `quotaKey.resolveQuotaKeyScope`, then `filterModelsToQuotaPools`
+  (`quotaCombos.ts:330-347`) over the combo rows. `allowed_quotas` is a
+  GoRoute key field; a key with it also sees these ids in `/v1/models` and as
+  `availableModels` in `/v1/me/quota/{provider}`. Deleting the pool prunes its
+  combos, so the same key then sees `[]`.
 
 There is no `/api/quota/qtSd/**` route in OmniRoute at this tip: the `qtSd/`
 surface is the model naming scheme plus the key-models route above (grep for
@@ -104,20 +172,16 @@ How plan data now drives the other endpoints:
 
 - `/v1/me/quota/{provider}` builds its countable dimensions from
   `resolvePlan(pool.connectionId, provider)`; `limit` is the plan limit times
-  the pool's connection count and `consumed`/`total` come from the key's (and
-  the pool's) request-log consumption for the dimension window. Percent
-  dimensions are reported as account windows under `accounts[]` with the
-  `unavailable`/`not_available` status the selfQuota schema defines, because
-  GoRoute has no provider account-quota snapshot. An empty plan falls back to
-  the key's `max_rpm` requests/hourly dimension.
+  the pool's connection count, and `consumed`/`total` are ledger peeks and the
+  pool-wide ledger sum for the dimension window. An empty plan falls back to
+  the key's `max_rpm` requests/hourly dimension, which the write path also
+  records in the ledger.
 - `/api/quota/pools/{id}/usage` reports one entry per resolved plan dimension
   with `limit × connections`, `consumedTotal` and `perKey`
-  (`consumed`, `fairShare`, `deficit`, `borrowing`), the `PoolUsageSnapshot`
-  shape from `src/lib/quota/types.ts:22-38`.
-- The preview and usage figures are computed from GoRoute's request log, which
-  is GoRoute's consumption record; OmniRoute reads its `quota_consumption`
-  store instead. `globalUsedPercent` is the pool-local consumed/limit ratio;
-  OmniRoute uses the provider saturation signal, which GoRoute does not fetch.
+  (`consumed`, `fairShare`, signed `deficit`, `borrowing`), the
+  `PoolUsageSnapshot` shape from `src/lib/quota/types.ts:22-38`.
+- The write path and every reader are described in "The consumption ledger and
+  the proxy write path" above.
 
 ## Video-bridge drill-down: producer vs consumer
 

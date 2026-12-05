@@ -10,7 +10,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/ziuus/goroute/pkg/catalog"
 	"github.com/ziuus/goroute/pkg/config"
 	"github.com/ziuus/goroute/pkg/quota"
 )
@@ -51,20 +50,6 @@ func windowDuration(window string) time.Duration {
 	return 0
 }
 
-func logConsumption(entry RequestLog, unit string) float64 {
-	switch unit {
-	case "requests":
-		return 1
-	case "tokens":
-		return float64(entry.InputTokens + entry.OutputTokens)
-	case "usd":
-		if cost, ok := quota.EstimateCost(entry.Model, entry.InputTokens, entry.OutputTokens); ok {
-			return cost
-		}
-	}
-	return 0
-}
-
 // poolProviderNames returns the provider ids and aliases a pool's connections
 // resolve to, used to attribute request-log rows to the pool.
 func (s *Server) poolProviderNames(cfg *config.Config, pool quota.QuotaPool) map[string]bool {
@@ -86,38 +71,29 @@ func (s *Server) poolProviderNames(cfg *config.Config, pool quota.QuotaPool) map
 	return names
 }
 
-// poolConsumption is the pool-wide (and per-key) consumption of one dimension
-// over its window, read from the request log for the pool's provider.
+// poolConsumption reads one dimension's pool-wide and per-key consumption from
+// the persistent quota_consumption ledger, exactly like
+// buildPoolUsageSnapshot (src/lib/quota/poolUsageSnapshot.ts:29-50): the total
+// is the ledger's sliding-window pool sum and each key's figure is its own
+// sliding-window peek.
 func (s *Server) poolConsumption(cfg *config.Config, pool quota.QuotaPool, dim quota.QuotaDimension, now time.Time) (float64, map[string]float64) {
-	names := s.poolProviderNames(cfg, pool)
 	perKey := map[string]float64{}
-	total := 0.0
-	window := windowDuration(dim.Window)
-	if window <= 0 || len(names) == 0 {
+	if s.ledger == nil {
 		return 0, perKey
 	}
-	start := now.Add(-window)
-	allocated := map[string]bool{}
+	dim.PoolID = pool.ID
 	for _, allocation := range pool.Allocations {
-		allocated[allocation.APIKeyID] = true
+		perKey[allocation.APIKeyID] = s.ledger.Peek(allocation.APIKeyID, dim)
 	}
-	for _, entry := range RecentLogs(0) {
-		if entry.Timestamp.Before(start) || !names[strings.ToLower(entry.Provider)] {
-			continue
-		}
-		if !allocated[entry.APIKeyID] {
-			continue
-		}
-		value := logConsumption(entry, dim.Unit)
-		perKey[entry.APIKeyID] += value
-		total += value
-	}
-	return total, perKey
+	return s.ledger.PoolConsumedTotal(pool.ID, dim), perKey
 }
 
 func (s *Server) keyPoolConsumption(cfg *config.Config, pool quota.QuotaPool, keyID string, dim quota.QuotaDimension, now time.Time) float64 {
-	_, perKey := s.poolConsumption(cfg, pool, dim, now)
-	return perKey[keyID]
+	if s.ledger == nil {
+		return 0
+	}
+	dim.PoolID = pool.ID
+	return s.ledger.Peek(keyID, dim)
 }
 
 // resolvedPlanForPool resolves the effective plan from the pool's canonical
@@ -486,86 +462,23 @@ func (s *Server) handleQuotaPreview(w http.ResponseWriter, r *http.Request) {
 // ─── qtSd key models ─────────────────────────────────────────────────────────
 
 // quotaKeyScope is quotaKey.resolveQuotaKeyScope: the group slugs a key's
-// allowed pools reach, plus their providers, gated on a resolvable connection.
-func (s *Server) quotaKeyScope(allowedQuotas []string) (map[string]bool, []string) {
-	cfg, _ := config.Load(s.cfgPath)
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
+// allowed pools reach. A pool whose group row is missing falls back to the
+// pool name, the same fallback quotaCombos.resolvePoolForSync uses when it
+// mints the combos.
+func (s *Server) quotaKeyScope(allowedQuotas []string) map[string]bool {
 	slugs := map[string]bool{}
-	providers := []string{}
-	seenProviders := map[string]bool{}
-	if len(allowedQuotas) == 0 {
-		return slugs, providers
-	}
-	groupIDs := map[string]bool{}
 	for _, poolID := range allowedQuotas {
-		if pool, ok := s.poolStore.Get(poolID); ok {
-			groupIDs[pool.GroupID] = true
-		}
-	}
-	for groupID := range groupIDs {
-		groupName := groupID
-		if group, ok := s.poolStore.GetGroup(groupID); ok {
-			groupName = group.Name
-		}
-		groupHasConnection := false
-		for _, pool := range s.poolStore.ListAll() {
-			if pool.GroupID != groupID {
-				continue
-			}
-			connections := pool.ConnectionIDs
-			if len(connections) == 0 {
-				connections = []string{pool.ConnectionID}
-			}
-			for _, connection := range connections {
-				id, _, ok := connectionProvider(cfg, connection)
-				if !ok {
-					continue
-				}
-				groupHasConnection = true
-				if !seenProviders[id] {
-					seenProviders[id] = true
-					providers = append(providers, id)
-				}
-			}
-		}
-		if groupHasConnection {
-			slugs[quota.QuotaGroupSlug(groupName)] = true
-		}
-	}
-	return slugs, providers
-}
-
-// quotaKeyModels builds the qtSd/<groupSlug>/<provider>/<model> ids a key sees,
-// the equivalent of listQuotaKeyModels + filterModelsToQuotaPools over the
-// pool groups' catalog models.
-func (s *Server) quotaKeyModels(key *config.VirtualKey) []string {
-	if key == nil || len(key.AllowedQuotas) == 0 {
-		return []string{}
-	}
-	slugs, providers := s.quotaKeyScope(key.AllowedQuotas)
-	if len(slugs) == 0 {
-		return []string{}
-	}
-	out := []string{}
-	seen := map[string]bool{}
-	for _, provider := range providers {
-		entry := catalog.FindEntry(provider)
-		if entry == nil {
+		pool, ok := s.poolStore.Get(poolID)
+		if !ok {
 			continue
 		}
-		for _, model := range entry.Models {
-			for slug := range slugs {
-				id := "qtSd/" + slug + "/" + entry.ID + "/" + model
-				if !seen[id] {
-					seen[id] = true
-					out = append(out, id)
-				}
-			}
+		groupName := pool.Name
+		if group, ok := s.poolStore.GetGroup(pool.GroupID); ok {
+			groupName = group.Name
 		}
+		slugs[quota.QuotaGroupSlug(groupName)] = true
 	}
-	return out
+	return slugs
 }
 
 // handleQuotaKeyModels implements GET /api/quota/keys/{id}/models.

@@ -83,6 +83,9 @@ type Server struct {
 	compatData       *compatState
 	poolStore        *quota.PoolStore
 	planStore        *quota.PlanStore
+	ledger           *quota.ConsumptionStore
+	comboStore       *quota.ComboStore
+	quotaDataDir     string
 	videoBridgeToken string
 	videoDrilldown   *modalityDrilldownStore
 }
@@ -110,6 +113,7 @@ func NewServer(r *router.Router, limiter *quota.Limiter, enableDashboard bool) *
 		mux:              chi.NewRouter(),
 		poolStore:        quota.NewPoolStore(),
 		planStore:        quota.NewPlanStore(),
+		comboStore:       quota.NewComboStore(),
 		videoBridgeToken: newVideoBridgeBrokerToken(),
 		videoDrilldown:   newModalityDrilldownStore(),
 	}
@@ -4308,6 +4312,7 @@ func (s *Server) Reload() error {
 		home, _ := os.UserHomeDir()
 		s.storePath = filepath.Join(home, ".goroute", "vault.json")
 	}
+	s.attachQuotaData()
 
 	cfg, err := config.Load(s.cfgPath)
 	if err != nil {

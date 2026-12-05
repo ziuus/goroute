@@ -1,7 +1,11 @@
 package quota
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +18,10 @@ type QuotaDimension struct {
 	Unit   string  `json:"unit"`
 	Window string  `json:"window"`
 	Limit  float64 `json:"limit"`
+	// PoolID is the quota_consumption dimension key's pool segment. It is not
+	// part of OmniRoute's provider plan JSON (dimensions.ts DimensionKey adds it
+	// at read time), so it never appears in a plan response.
+	PoolID string `json:"-"`
 }
 
 // ProviderPlan mirrors OmniRoute's ProviderPlan
@@ -110,11 +118,66 @@ type PlanStore struct {
 	plans map[string]ProviderPlan
 	order []string
 	now   func() time.Time
+	path  string
 }
 
 // NewPlanStore returns an empty store.
 func NewPlanStore() *PlanStore {
 	return &PlanStore{plans: map[string]ProviderPlan{}, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// SetPersistence points the store at a JSON snapshot of the provider_plans
+// rows and loads it when present, so manual plans survive a restart like the
+// SQLite table they port.
+func (s *PlanStore) SetPersistence(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.path = path
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var plans []ProviderPlan
+	if err := json.Unmarshal(raw, &plans); err != nil {
+		return fmt.Errorf("load provider plans: %w", err)
+	}
+	s.plans = map[string]ProviderPlan{}
+	s.order = nil
+	for _, plan := range plans {
+		if plan.ConnectionID == nil || *plan.ConnectionID == "" {
+			continue
+		}
+		s.plans[*plan.ConnectionID] = copyPlan(plan)
+		s.order = append(s.order, *plan.ConnectionID)
+	}
+	return nil
+}
+
+func (s *PlanStore) persistLocked() {
+	if s.path == "" {
+		return
+	}
+	plans := make([]ProviderPlan, 0, len(s.order))
+	for _, id := range s.order {
+		if plan, ok := s.plans[id]; ok {
+			plans = append(plans, copyPlan(plan))
+		}
+	}
+	raw, err := json.Marshal(plans)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, s.path)
 }
 
 func copyDimensions(dims []QuotaDimension) []QuotaDimension {
@@ -159,6 +222,7 @@ func (s *PlanStore) Upsert(connectionID, provider string, dimensions []QuotaDime
 		Dimensions:   copyDimensions(dimensions),
 		Source:       source,
 	}
+	s.persistLocked()
 }
 
 // Delete clears a connection's override (deletePlan).
@@ -176,6 +240,7 @@ func (s *PlanStore) Delete(connectionID string) bool {
 		}
 	}
 	s.order = next
+	s.persistLocked()
 	return true
 }
 

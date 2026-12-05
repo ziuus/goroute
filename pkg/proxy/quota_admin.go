@@ -223,6 +223,7 @@ func (s *Server) handleQuotaPools(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.URL.Query().Get("ensure") == "true" {
 			pool, created, updated := s.poolStore.Ensure(input)
+			s.syncQuotaCombos(pool.ID)
 			status := http.StatusCreated
 			if !created {
 				status = http.StatusOK
@@ -230,7 +231,9 @@ func (s *Server) handleQuotaPools(w http.ResponseWriter, r *http.Request) {
 			compatJSON(w, status, map[string]any{"pool": pool, "created": created, "updated": updated})
 			return
 		}
-		compatJSON(w, http.StatusCreated, map[string]any{"pool": s.poolStore.Create(input)})
+		pool := s.poolStore.Create(input)
+		s.syncQuotaCombos(pool.ID)
+		compatJSON(w, http.StatusCreated, map[string]any{"pool": pool})
 	default:
 		compatAdminError(w, http.StatusMethodNotAllowed, "Method not allowed")
 	}
@@ -314,16 +317,36 @@ func (s *Server) handleQuotaPoolByID(w http.ResponseWriter, r *http.Request) {
 			}
 			update.BorrowMode = &mode
 		}
+		before, hadPool := s.poolStore.Get(id)
+		oldGroupName := before.Name
+		if group, ok := s.poolStore.GetGroup(before.GroupID); ok {
+			oldGroupName = group.Name
+		}
 		pool, ok := s.poolStore.Update(id, update)
 		if !ok {
 			compatAdminError(w, http.StatusNotFound, "Pool not found")
 			return
 		}
+		// A renamed pool or a pool moved to another group mints combos under the
+		// new group slug; remove the old group+provider set first.
+		if hadPool && (pool.Name != before.Name || pool.GroupID != before.GroupID ||
+			strings.Join(pool.ConnectionIDs, ",") != strings.Join(before.ConnectionIDs, ",")) {
+			s.pruneQuotaCombosForPool(before, oldGroupName)
+		}
+		s.syncQuotaCombos(id)
 		compatJSON(w, http.StatusOK, map[string]any{"pool": pool})
 	case http.MethodDelete:
+		pool, hadPool := s.poolStore.Get(id)
+		groupName := pool.Name
+		if group, ok := s.poolStore.GetGroup(pool.GroupID); ok {
+			groupName = group.Name
+		}
 		if !s.poolStore.Delete(id) {
 			compatAdminError(w, http.StatusNotFound, "Pool not found")
 			return
+		}
+		if hadPool {
+			s.pruneQuotaCombosForPool(pool, groupName)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -331,11 +354,9 @@ func (s *Server) handleQuotaPoolByID(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleQuotaPoolUsage implements GET /api/quota/pools/{id}/usage. GoRoute has
-// no per-dimension consumption ledger (the admin API creates pools but the
-// deployment prices from request logs), so the snapshot carries the poolId and
-// no dimensions, the same "no plan dimensions configured" fallback the
-// OmniRoute route falls back to.
+// handleQuotaPoolUsage implements GET /api/quota/pools/{id}/usage on top of the
+// persistent quota_consumption ledger (the port of poolUsageWithDimensions +
+// buildPoolUsageSnapshot, src/lib/quota/poolUsageSnapshot.ts).
 func (s *Server) handleQuotaPoolUsage(w http.ResponseWriter, r *http.Request) {
 	if !s.requireManagement(w, r) {
 		return
@@ -368,10 +389,12 @@ func (s *Server) handleQuotaPoolUsage(w http.ResponseWriter, r *http.Request) {
 		for i, allocation := range pool.Allocations {
 			consumed := perKey[allocation.APIKeyID]
 			fairShare := weights[i] / 100 * limit
-			deficit := math.Max(0, consumed-fairShare)
+			// buildPoolUsageSnapshot keeps the signed deficit and flags borrowing
+			// whenever consumed exceeds the fair share (poolUsageSnapshot.ts:58-64).
+			deficit := consumed - fairShare
 			entries = append(entries, map[string]any{
 				"apiKeyId": allocation.APIKeyID, "consumed": consumed,
-				"fairShare": fairShare, "deficit": deficit, "borrowing": deficit > 0,
+				"fairShare": fairShare, "deficit": deficit, "borrowing": consumed > fairShare,
 			})
 		}
 		dimensions = append(dimensions, map[string]any{
@@ -391,11 +414,25 @@ func (s *Server) handleQuotaPoolLog(w http.ResponseWriter, r *http.Request) {
 	if !s.requireManagement(w, r) {
 		return
 	}
-	if _, ok := s.poolStore.Get(chi.URLParam(r, "id")); !ok {
+	id := chi.URLParam(r, "id")
+	if _, ok := s.poolStore.Get(id); !ok {
 		compatAdminError(w, http.StatusNotFound, "Pool not found")
 		return
 	}
-	compatJSON(w, http.StatusOK, map[string]any{"events": []any{}})
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			limit = parsed
+			if limit > 200 {
+				limit = 200
+			}
+		}
+	}
+	events := []quota.ConsumptionEvent{}
+	if s.ledger != nil {
+		events = s.ledger.ListForPool(id, limit)
+	}
+	compatJSON(w, http.StatusOK, map[string]any{"events": events})
 }
 
 // handleQuotaPoolSchedules implements GET/PUT /api/quota/pools/{id}/schedules.
@@ -555,10 +592,20 @@ func (s *Server) handleQuotaGroupByID(w http.ResponseWriter, r *http.Request) {
 			compatAdminError(w, http.StatusBadRequest, "Invalid group name")
 			return
 		}
+		oldGroup, _ := s.poolStore.GetGroup(id)
 		group, ok := s.poolStore.RenameGroup(id, name)
 		if !ok {
 			compatAdminError(w, http.StatusNotFound, "Group not found")
 			return
+		}
+		// The group slug is part of every qtSd combo name: drop the old slug's
+		// combos, then mint the new ones for each pool in the group.
+		for _, pool := range s.poolStore.ListAll() {
+			if pool.GroupID != id {
+				continue
+			}
+			s.pruneQuotaCombosForPool(pool, oldGroup.Name)
+			s.syncQuotaCombos(pool.ID)
 		}
 		compatJSON(w, http.StatusOK, map[string]any{"group": group})
 	case http.MethodDelete:
