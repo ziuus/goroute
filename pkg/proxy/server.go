@@ -373,6 +373,9 @@ func (s *Server) setupRoutes() {
 	// Native OpenAI Decisions (POST /v1/decisions)
 	s.registerDecisionsRoutes()
 
+	// Jina Foundation passthroughs (POST /v1/classify, /v1/segment)
+	s.registerJinaRoutes()
+
 	// Agent-to-Agent (A2A) protocol
 	s.registerA2ARoutes()
 
