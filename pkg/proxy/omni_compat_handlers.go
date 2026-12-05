@@ -1252,6 +1252,28 @@ func (s *Server) registerOmniCompatRoutes() {
 	register(http.MethodGet, "/muse-code/models", s.handleMuseCodeModels)
 	register(http.MethodPost, "/multimodal-embeddings", s.handleEmbeddings)
 	register(http.MethodGet, "/multimodal-embeddings", s.handleEmbeddings)
+
+	// Quota-sharing admin surface (OmniRoute /api/quota/...). These are the
+	// management routes, not key-scoped /v1 routes, so they keep OmniRoute's
+	// exact paths.
+	s.mux.Method(http.MethodGet, "/api/quota/pools", http.HandlerFunc(s.handleQuotaPools))
+	s.mux.Method(http.MethodPost, "/api/quota/pools", http.HandlerFunc(s.handleQuotaPools))
+	s.mux.Method(http.MethodGet, "/api/quota/pools/{id}", http.HandlerFunc(s.handleQuotaPoolByID))
+	s.mux.Method(http.MethodPatch, "/api/quota/pools/{id}", http.HandlerFunc(s.handleQuotaPoolByID))
+	s.mux.Method(http.MethodDelete, "/api/quota/pools/{id}", http.HandlerFunc(s.handleQuotaPoolByID))
+	s.mux.Method(http.MethodGet, "/api/quota/pools/{id}/usage", http.HandlerFunc(s.handleQuotaPoolUsage))
+	s.mux.Method(http.MethodGet, "/api/quota/pools/{id}/log", http.HandlerFunc(s.handleQuotaPoolLog))
+	s.mux.Method(http.MethodGet, "/api/quota/pools/{id}/schedules", http.HandlerFunc(s.handleQuotaPoolSchedules))
+	s.mux.Method(http.MethodPut, "/api/quota/pools/{id}/schedules", http.HandlerFunc(s.handleQuotaPoolSchedules))
+	s.mux.Method(http.MethodGet, "/api/quota/groups", http.HandlerFunc(s.handleQuotaGroups))
+	s.mux.Method(http.MethodPost, "/api/quota/groups", http.HandlerFunc(s.handleQuotaGroups))
+	s.mux.Method(http.MethodPatch, "/api/quota/groups/{id}", http.HandlerFunc(s.handleQuotaGroupByID))
+	s.mux.Method(http.MethodDelete, "/api/quota/groups/{id}", http.HandlerFunc(s.handleQuotaGroupByID))
+
+	// Modality-bridge video drill-down producer (internal loopback broker auth).
+	s.mux.Method(http.MethodPost, videoBridgeDrilldownPath, http.HandlerFunc(s.handleModalityVideoDrilldown))
+	s.mux.Method(http.MethodGet, videoBridgeDrilldownPath, http.HandlerFunc(s.handleModalityVideoDrilldown))
+	s.mux.Method(http.MethodDelete, videoBridgeDrilldownPath, http.HandlerFunc(s.handleModalityVideoDrilldown))
 }
 
 func maxInt(a, b int) int {

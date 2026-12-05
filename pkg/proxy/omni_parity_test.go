@@ -247,7 +247,35 @@ func TestSelfQuotaPoolsAndLending(t *testing.T) {
 		InputTokens: 10, OutputTokens: 5, APIKeyID: "key_self",
 	})
 
+	// No pool exists yet: the key is allocated nowhere, so the view is empty.
 	status, body := compatDo(t, http.MethodGet, ts.URL+"/v1/me/quota/openai", nil, selfAuth)
+	if status != http.StatusOK || !strings.Contains(body, `"pools":[]`) {
+		t.Fatalf("unpooled view = %d %s", status, body)
+	}
+
+	// A pool created through the admin API becomes the self-service pool.
+	status, body = compatDo(t, http.MethodPost, ts.URL+"/api/quota/pools",
+		strings.NewReader(`{"connectionId":"openai","name":"Shared OpenAI","allocations":[{"apiKeyId":"key_self","weight":100,"policy":"hard"}]}`),
+		map[string]string{"Authorization": "Bearer sk-goroute-test-key", "Content-Type": "application/json"})
+	if status != http.StatusCreated || !strings.Contains(body, `"pool"`) {
+		t.Fatalf("create pool = %d %s", status, body)
+	}
+	var created struct {
+		Pool struct {
+			ID string `json:"id"`
+		} `json:"pool"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil || created.Pool.ID == "" {
+		t.Fatalf("created pool = %s (%v)", body, err)
+	}
+	status, body = compatDo(t, http.MethodPatch, ts.URL+"/api/quota/pools/"+created.Pool.ID,
+		strings.NewReader(`{"memberBreakdown":true}`),
+		map[string]string{"Authorization": "Bearer sk-goroute-test-key", "Content-Type": "application/json"})
+	if status != http.StatusOK || !strings.Contains(body, `"memberBreakdown":true`) {
+		t.Fatalf("patch pool = %d %s", status, body)
+	}
+
+	status, body = compatDo(t, http.MethodGet, ts.URL+"/v1/me/quota/openai", nil, selfAuth)
 	if status != http.StatusOK {
 		t.Fatalf("quota = %d %s", status, body)
 	}

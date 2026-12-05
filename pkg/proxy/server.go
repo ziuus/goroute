@@ -66,21 +66,24 @@ import (
 )
 
 type Server struct {
-	router          *router.Router
-	limiter         *quota.Limiter
-	cache           *cache.Cache
-	tunnelMgr       *tunnel.Manager
-	tunnelServer    *mitm.TunnelServer
-	keyMgr          *keys.Manager
-	mcpServer       *mcp.Server
-	enableDashboard bool
-	dashboardActive atomic.Bool
-	mux             *chi.Mux
-	cfgPath         string
-	storePath       string
-	startTime       time.Time
-	compatOnce      gosync.Once
-	compatData      *compatState
+	router           *router.Router
+	limiter          *quota.Limiter
+	cache            *cache.Cache
+	tunnelMgr        *tunnel.Manager
+	tunnelServer     *mitm.TunnelServer
+	keyMgr           *keys.Manager
+	mcpServer        *mcp.Server
+	enableDashboard  bool
+	dashboardActive  atomic.Bool
+	mux              *chi.Mux
+	cfgPath          string
+	storePath        string
+	startTime        time.Time
+	compatOnce       gosync.Once
+	compatData       *compatState
+	poolStore        *quota.PoolStore
+	videoBridgeToken string
+	videoDrilldown   *modalityDrilldownStore
 }
 
 func (s *Server) SetConfigPaths(cfgPath, storePath string) {
@@ -94,16 +97,19 @@ func NewServer(r *router.Router, limiter *quota.Limiter, enableDashboard bool) *
 	cfgPath := filepath.Join(home, ".goroute", "config.yaml")
 
 	s := &Server{
-		router:          r,
-		limiter:         limiter,
-		cache:           cache.NewCache(15*time.Minute, 2000),
-		tunnelMgr:       tunnel.NewManager(8128),
-		keyMgr:          keys.NewManager(cfgPath),
-		mcpServer:       mcp.NewServer(resilience.GlobalCooldown),
-		enableDashboard: enableDashboard,
-		cfgPath:         cfgPath,
-		startTime:       time.Now(),
-		mux:             chi.NewRouter(),
+		router:           r,
+		limiter:          limiter,
+		cache:            cache.NewCache(15*time.Minute, 2000),
+		tunnelMgr:        tunnel.NewManager(8128),
+		keyMgr:           keys.NewManager(cfgPath),
+		mcpServer:        mcp.NewServer(resilience.GlobalCooldown),
+		enableDashboard:  enableDashboard,
+		cfgPath:          cfgPath,
+		startTime:        time.Now(),
+		mux:              chi.NewRouter(),
+		poolStore:        quota.NewPoolStore(),
+		videoBridgeToken: newVideoBridgeBrokerToken(),
+		videoDrilldown:   newModalityDrilldownStore(),
 	}
 	s.dashboardActive.Store(enableDashboard)
 

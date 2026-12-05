@@ -1,10 +1,11 @@
 package proxy
 
 import (
+	"crypto/hmac"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"math"
 	"net/http"
 	"sort"
@@ -537,11 +538,6 @@ type selfQuotaPool struct {
 	Accounts       []map[string]any `json:"accounts"`
 }
 
-func selfPoolRef(provider, account string) string {
-	sum := sha1.Sum([]byte("goroute-pool\x00" + provider + "\x00" + account))
-	return "qpr_" + hex.EncodeToString(sum[:16])
-}
-
 func selfProviderSegment(value string) (string, bool) {
 	segment := strings.ToLower(strings.TrimSpace(value))
 	if segment == "" || len(segment) > 64 {
@@ -575,91 +571,325 @@ func selfKeyAllowsProvider(key *config.VirtualKey, providerID, alias string) boo
 	return false
 }
 
-// buildSelfQuotaView is OmniRoute's selfQuotaResponseSchema, fed from the
-// configured provider accounts, the key's own RPM plan dimension and the key's
-// recorded requests.
-func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now time.Time) map[string]any {
-	cfg, _ := config.Load(s.cfgPath)
-	if cfg == nil {
-		cfg = &config.Config{}
+// selfPoolRefKey is OmniRoute's buildPoolRef (src/lib/quota/selfPoolRef.ts):
+// "qpr_" + the first 32 hex chars of HMAC-SHA256(secret, JSON([context, keyId,
+// poolId])). The ref is bound to the calling key and never exposes the pool id.
+func selfPoolRefKey(keyID, poolID string) string {
+	mac := hmac.New(sha256.New, []byte("goroute-quota-pool-ref:v1"))
+	mac.Write([]byte(`["quota-pool-ref:v1","` + keyID + `","` + poolID + `"]`))
+	return "qpr_" + hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
+// connectionProvider maps a pool member connection to its provider, the way
+// OmniRoute's resolveConnectionProvider does: by the provider id/alias, a
+// provider-prefixed connection id, or one of the provider's account ids.
+func connectionProvider(cfg *config.Config, connection string) (string, string, bool) {
+	lower := strings.ToLower(strings.TrimSpace(connection))
+	if lower == "" {
+		return "", "", false
 	}
-	pools := []selfQuotaPool{}
-	models := []string{}
 	for i := range cfg.Providers {
 		entry := catalog.FindEntry(cfg.Providers[i].ID)
 		if entry == nil {
 			continue
 		}
-		names := []string{entry.ID}
+		names := []string{strings.ToLower(entry.ID)}
 		if entry.Alias != "" {
-			names = append(names, entry.Alias)
+			names = append(names, strings.ToLower(entry.Alias))
 		}
-		matches := false
 		for _, name := range names {
-			if strings.EqualFold(name, provider) {
-				matches = true
+			if lower == name || strings.HasPrefix(lower, name+":") || strings.HasPrefix(lower, name+"/") {
+				return strings.ToLower(entry.ID), entry.Alias, true
 			}
 		}
-		if !matches || !selfKeyAllowsProvider(key, strings.ToLower(entry.ID), entry.Alias) {
+		for _, account := range cfg.Providers[i].Accounts {
+			if strings.EqualFold(account.ID, connection) {
+				return strings.ToLower(entry.ID), entry.Alias, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// poolProvider resolves the provider of a pool from its member connections.
+// Pools whose provider cannot be resolved are left out of the view, matching
+// selfView.ts.
+func poolProvider(cfg *config.Config, pool quota.QuotaPool) (string, string, bool) {
+	connections := pool.ConnectionIDs
+	if len(connections) == 0 {
+		connections = []string{pool.ConnectionID}
+	}
+	for _, connection := range connections {
+		if id, alias, ok := connectionProvider(cfg, connection); ok {
+			return id, alias, true
+		}
+	}
+	return "", "", false
+}
+
+// effectiveWeights is OmniRoute's consentBorrow.effectiveWeights: each key's own
+// weight, or an equal split when no weight in the pool is positive.
+func effectiveWeights(allocations []quota.PoolAllocation) []float64 {
+	weights := make([]float64, len(allocations))
+	total := 0.0
+	for i, allocation := range allocations {
+		if !math.IsNaN(allocation.Weight) && !math.IsInf(allocation.Weight, 0) {
+			weights[i] = allocation.Weight
+			total += allocation.Weight
+		}
+	}
+	if total > 0 {
+		return weights
+	}
+	if len(allocations) == 0 {
+		return weights
+	}
+	equal := 100 / float64(len(allocations))
+	for i := range weights {
+		weights[i] = equal
+	}
+	return weights
+}
+
+func activeLendingPercent(allocation quota.PoolAllocation, now time.Time) int {
+	if allocation.LendingPercent <= 0 {
+		return 0
+	}
+	if allocation.LendingUntil != nil && *allocation.LendingUntil <= now.UnixMilli() {
+		return 0
+	}
+	if allocation.LendingPercent > 100 {
+		return 100
+	}
+	return allocation.LendingPercent
+}
+
+// selfBorrowAvailable is consentBorrow.computeBorrowAvailable over the pool's
+// allocations: what the other keys lend this key now.
+func selfBorrowAvailable(pool quota.QuotaPool, keyID string, limit float64, now time.Time) float64 {
+	if limit <= 0 {
+		return 0
+	}
+	weights := effectiveWeights(pool.Allocations)
+	lendable := 0.0
+	for i, allocation := range pool.Allocations {
+		if allocation.APIKeyID == keyID {
 			continue
 		}
-		for _, model := range entry.Models {
-			models = append(models, entry.ID+"/"+model)
-		}
-		accounts := []string{""}
-		if len(cfg.Providers[i].Accounts) > 0 {
-			accounts = nil
-			for _, account := range cfg.Providers[i].Accounts {
-				accounts = append(accounts, account.ID)
-			}
-		}
-		for slot, account := range accounts {
-			pool := selfQuotaPool{
-				Ref: selfPoolRef(entry.ID, account), Name: entry.Name,
-				Provider: entry.ID, BorrowMode: "saturation", Policy: "hard",
-				Weight: 100, Cap: nil, AccountVisible: false,
-				LendingUntil: nil, Dimensions: []map[string]any{}, Accounts: []map[string]any{},
-			}
-			if key.MaxRPM > 0 {
-				windowStart := now.Add(-time.Hour)
-				used := 0
-				for _, log := range selfKeyLogs(key.ID) {
-					if log.Provider != entry.ID && log.Provider != entry.Alias {
-						continue
-					}
-					if !log.Timestamp.Before(windowStart) {
-						used++
-					}
+		share := weights[i] / 100 * limit
+		lendable += float64(activeLendingPercent(allocation, now)) / 100 * math.Max(0, share)
+	}
+	return math.Max(0, lendable)
+}
+
+func selfScheduleBlock(ref string, schedule map[string]any, now time.Time) map[string]any {
+	mode := "allow"
+	if raw, ok := schedule["mode"].(string); ok && raw == "block" {
+		mode = "block"
+	}
+	day := int(now.Weekday())
+	inside := false
+	start, startOK := adminNumberField(schedule, "startMinute")
+	end, endOK := adminNumberField(schedule, "endMinute")
+	if startOK && endOK {
+		minutes := float64(now.Hour()*60 + now.Minute())
+		dayMatches := false
+		if days, ok := schedule["days"].([]any); ok {
+			for _, raw := range days {
+				number, ok := raw.(json.Number)
+				if !ok {
+					continue
 				}
-				limit := float64(key.MaxRPM * 60)
-				pool.Dimensions = append(pool.Dimensions, map[string]any{
-					"unit": "requests", "window": "hourly", "limit": limit,
-					"total": map[string]any{
-						"used": used, "status": "ok",
-						"resetAt": windowStart.Add(time.Hour).Format(time.RFC3339Nano),
-					},
-					"yourShare": map[string]any{
-						"fairShare": limit, "consumed": used,
-						"remaining": math.Max(limit-float64(used), 0), "status": "ok",
-					},
-				})
+				value, err := number.Int64()
+				if err == nil && int(value) == day {
+					dayMatches = true
+				}
 			}
-			if len(cfg.Providers[i].Accounts) > 0 {
-				pool.Accounts = append(pool.Accounts, map[string]any{
-					"slot": slot + 1, "label": fmt.Sprintf("Account %d", slot+1),
-					"dimensions": []any{},
-				})
+		}
+		if dayMatches {
+			if end <= start {
+				inside = minutes >= start || minutes < end
+			} else {
+				inside = minutes >= start && minutes < end
 			}
-			pools = append(pools, pool)
+		}
+	}
+	state := "open"
+	var reason any
+	if mode == "block" && inside {
+		state, reason = "closed", "blackout"
+	} else if mode == "allow" && !inside {
+		state, reason = "closed", "outside-window"
+	}
+	var label any
+	if raw, ok := schedule["label"].(string); ok {
+		label = raw
+	}
+	reserves := []any{}
+	if raw, ok := schedule["reserves"].([]any); ok {
+		reserves = raw
+	}
+	var budget any
+	if _, ok := adminNumberField(schedule, "budgetValue"); ok {
+		unit := "requests"
+		if raw, ok := schedule["budgetUnit"].(string); ok {
+			unit = raw
+		}
+		window := "daily"
+		if raw, ok := schedule["budgetWindow"].(string); ok {
+			window = raw
+		}
+		budget = map[string]any{"unit": unit, "window": window, "exhausted": nil}
+	}
+	return map[string]any{
+		"pool": ref, "state": state, "reason": reason, "label": label,
+		"retryAfterSeconds": nil, "reserves": reserves, "budget": budget,
+	}
+}
+
+// buildSelfQuotaView is OmniRoute's selfQuotaResponseSchema, fed from the pool
+// store the admin API writes (src/lib/quota/selfView.ts): only pools that hold
+// an allocation for the calling key and resolve to the requested provider are
+// visible, and each carries the key's own share, lending consent and blocks.
+func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now time.Time) map[string]any {
+	cfg, _ := config.Load(s.cfgPath)
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	entry := catalog.FindEntry(provider)
+	providerID := provider
+	providerAlias := ""
+	models := []string{}
+	if entry != nil {
+		providerID = strings.ToLower(entry.ID)
+		providerAlias = strings.ToLower(entry.Alias)
+		models = append(models, selfProviderModels(entry.ID)...)
+	}
+	pools := []selfQuotaPool{}
+	blocks := []map[string]any{}
+	for _, pool := range s.poolStore.ListAll() {
+		poolProviderID, _, ok := poolProvider(cfg, pool)
+		if !ok || poolProviderID != providerID {
+			continue
+		}
+		allocationIndex := -1
+		for i, allocation := range pool.Allocations {
+			if allocation.APIKeyID == key.ID {
+				allocationIndex = i
+				break
+			}
+		}
+		if allocationIndex < 0 {
+			continue
+		}
+		allocation := pool.Allocations[allocationIndex]
+		weight := effectiveWeights(pool.Allocations)[allocationIndex]
+		ref := selfPoolRefKey(key.ID, pool.ID)
+		lending := map[string]any{
+			"borrowMode":     "saturation",
+			"lendingPercent": 0,
+			"lendingUntil":   nil,
+			"lendingActive":  false,
+		}
+		consent := pool.BorrowMode == "consent"
+		if consent {
+			lending["borrowMode"] = "consent"
+			lending["lendingPercent"] = allocation.LendingPercent
+			lending["lendingUntil"] = allocation.LendingUntil
+			lending["lendingActive"] = activeLendingPercent(allocation, now) > 0
+		}
+		var capValue any
+		if allocation.CapValue != nil && allocation.CapUnit != "" {
+			capValue = map[string]any{"unit": allocation.CapUnit, "value": *allocation.CapValue}
+		}
+		policy := allocation.Policy
+		if policy != "hard" && policy != "soft" && policy != "burst" {
+			policy = "hard"
+		}
+		view := selfQuotaPool{
+			Ref: ref, Name: pool.Name, Provider: providerID,
+			BorrowMode:     lending["borrowMode"].(string),
+			LendingPercent: lending["lendingPercent"].(int),
+			LendingUntil:   lending["lendingUntil"],
+			LendingActive:  lending["lendingActive"].(bool),
+			Policy:         policy, Weight: weight, Cap: capValue,
+			AccountVisible: pool.MemberBreakdown,
+			Dimensions:     []map[string]any{}, Accounts: []map[string]any{},
+		}
+		connections := len(pool.ConnectionIDs)
+		if connections == 0 {
+			connections = 1
+		}
+		if key.MaxRPM > 0 {
+			limit := float64(key.MaxRPM*60) * float64(connections)
+			fairShare := weight / 100 * limit
+			consumed := selfKeyProviderRequests(key.ID, providerID, providerAlias, now)
+			share := map[string]any{
+				"fairShare": fairShare, "consumed": consumed,
+				"remaining": math.Max(0, fairShare-consumed), "status": "ok",
+			}
+			if consent && policy != "soft" && policy != "burst" {
+				share["borrowAvailable"] = selfBorrowAvailable(pool, key.ID, limit, now)
+			}
+			dimension := map[string]any{
+				"unit": "requests", "window": "hourly", "limit": limit, "yourShare": share,
+			}
+			if pool.MemberBreakdown {
+				dimension["total"] = map[string]any{
+					"used": consumed, "status": "ok",
+					"resetAt": now.Add(time.Hour - time.Duration(now.Minute())*time.Minute -
+						time.Duration(now.Second())*time.Second).Format(time.RFC3339Nano),
+				}
+			}
+			view.Dimensions = append(view.Dimensions, dimension)
+		}
+		if pool.MemberBreakdown {
+			view.Accounts = append(view.Accounts, map[string]any{
+				"slot": 1, "label": "Account 1", "dimensions": []any{},
+			})
+		}
+		pools = append(pools, view)
+		for _, schedule := range s.poolStore.Schedules(pool.ID) {
+			blocks = append(blocks, selfScheduleBlock(ref, schedule, now))
 		}
 	}
 	expires := any(nil)
+	apiBase := any(nil)
+	if entry != nil {
+		apiBase = nil
+	}
 	return map[string]any{
 		"provider": provider, "generatedAt": now.Format(time.RFC3339Nano),
 		"pools": pools, "availableModels": models, "expiresAt": expires,
-		"apiBaseUrl": any(nil),
-		"blocks":     map[string]any{"schedules": []any{}, "modelCaps": []any{}},
+		"apiBaseUrl": apiBase,
+		"blocks":     map[string]any{"schedules": blocks, "modelCaps": []any{}},
 	}
+}
+
+func selfProviderModels(providerID string) []string {
+	entry := catalog.FindEntry(providerID)
+	if entry == nil {
+		return nil
+	}
+	models := make([]string, 0, len(entry.Models))
+	for _, model := range entry.Models {
+		models = append(models, entry.ID+"/"+model)
+	}
+	return models
+}
+
+func selfKeyProviderRequests(keyID, providerID, alias string, now time.Time) float64 {
+	windowStart := now.Add(-time.Hour)
+	used := 0.0
+	for _, entry := range selfKeyLogs(keyID) {
+		if !strings.EqualFold(entry.Provider, providerID) && (alias == "" || !strings.EqualFold(entry.Provider, alias)) {
+			continue
+		}
+		if !entry.Timestamp.Before(windowStart) {
+			used++
+		}
+	}
+	return used
 }
 
 func (s *Server) handleSelfQuota(w http.ResponseWriter, r *http.Request) {
@@ -700,28 +930,56 @@ func (s *Server) handleSelfQuota(w http.ResponseWriter, r *http.Request) {
 			compatPlainError(w, http.StatusBadRequest, "Body must be { pool, lendingPercent, lendingUntil }. lendingPercent is an integer from 0 to 100.")
 			return
 		}
-		if percent > 0 {
-			if body.LendingUntil != nil && *body.LendingUntil <= float64(now.UnixMilli()) {
+		var until *int64
+		if body.LendingUntil != nil {
+			raw := *body.LendingUntil
+			if raw != math.Trunc(raw) {
+				compatPlainError(w, http.StatusBadRequest, "lendingUntil must be an integer epoch in milliseconds")
+				return
+			}
+			value := int64(raw)
+			if value < 1_000_000_000_000 {
+				// A value below the millisecond range reads as Unix seconds,
+				// the same conversion OmniRoute's lending handler applies.
+				value *= 1000
+			}
+			if value <= now.UnixMilli() {
 				compatPlainError(w, http.StatusBadRequest, "lendingUntil must be in the future")
 				return
 			}
+			until = &value
 		}
-		view := s.buildSelfQuotaView(key, provider, now)
-		found := false
-		for _, pool := range view["pools"].([]selfQuotaPool) {
-			if pool.Ref == body.Pool {
-				found = true
+		cfg, _ := config.Load(s.cfgPath)
+		if cfg == nil {
+			cfg = &config.Config{}
+		}
+		var target *quota.QuotaPool
+		for _, pool := range s.poolStore.ListAll() {
+			if selfPoolRefKey(key.ID, pool.ID) != body.Pool {
+				continue
 			}
+			if poolProviderID, _, ok := poolProvider(cfg, pool); !ok || poolProviderID != provider {
+				continue
+			}
+			candidate := pool
+			target = &candidate
 		}
-		if !found {
+		if target == nil {
 			compatPlainError(w, http.StatusNotFound, "Pool not found")
 			return
 		}
-		if percent > 0 {
+		if percent > 0 && target.BorrowMode != "consent" {
 			compatPlainError(w, http.StatusForbidden, "Lending is not enabled for this pool")
 			return
 		}
-		compatJSONWithNoStore(w, http.StatusOK, view)
+		if percent == 0 {
+			until = nil
+		}
+		if !s.poolStore.SetPoolLending(target.ID, key.ID, percent, until) {
+			compatPlainError(w, http.StatusNotFound, "Pool not found")
+			return
+		}
+		compatJSONWithNoStore(w, http.StatusOK, s.buildSelfQuotaView(key, provider, now))
 		return
 	}
 
