@@ -1811,7 +1811,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Cache", "HIT")
 			w.WriteHeader(http.StatusOK)
 			w.Write(cached)
-			RecordRequest(RequestLog{
+			s.recordRequest(r, RequestLog{
 				ID:         fmt.Sprintf("req_%d", time.Now().UnixNano()),
 				Timestamp:  start,
 				Endpoint:   "/v1/chat/completions",
@@ -1871,7 +1871,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if statusCode < 100 || statusCode > 599 {
 			statusCode = http.StatusInternalServerError
 		}
-		RecordRequest(RequestLog{
+		s.recordRequest(r, RequestLog{
 			ID:              fmt.Sprintf("req_%d", time.Now().UnixNano()),
 			Timestamp:       start,
 			Endpoint:        "/v1/chat/completions",
@@ -1891,7 +1891,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if statusCode >= 400 {
 		errBytes, _ := io.ReadAll(body)
 		errMsg := ExtractErrorMessage(errBytes, statusCode)
-		RecordRequest(RequestLog{
+		s.recordRequest(r, RequestLog{
 			ID:              fmt.Sprintf("req_%d", time.Now().UnixNano()),
 			Timestamp:       start,
 			Endpoint:        "/v1/chat/completions",
@@ -1922,7 +1922,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 		inTok := estimateTokensFromMessages(chatReq.Messages)
 		outTok := 10 + (len(consolidated) / 4)
-		RecordRequest(RequestLog{
+		s.recordRequest(r, RequestLog{
 			ID:              fmt.Sprintf("req_%d", time.Now().UnixNano()),
 			Timestamp:       start,
 			Endpoint:        "/v1/chat/completions",
@@ -1970,7 +1970,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if outTok < 1 {
 			outTok = 1
 		}
-		RecordRequest(RequestLog{
+		s.recordRequest(r, RequestLog{
 			ID:              fmt.Sprintf("req_%d", time.Now().UnixNano()),
 			Timestamp:       start,
 			Endpoint:        "/v1/chat/completions",
@@ -2009,7 +2009,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	RecordRequest(RequestLog{
+	s.recordRequest(r, RequestLog{
 		ID:              fmt.Sprintf("req_%d", time.Now().UnixNano()),
 		Timestamp:       start,
 		Endpoint:        "/v1/chat/completions",

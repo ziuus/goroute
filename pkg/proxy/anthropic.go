@@ -109,7 +109,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 									break
 								}
 							}
-							RecordRequest(RequestLog{
+							s.recordRequest(r, RequestLog{
 								ID:         fmt.Sprintf("req_%d", time.Now().UnixNano()),
 								Timestamp:  start,
 								Endpoint:   "/v1/messages",
@@ -124,7 +124,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(statusCode)
 						io.Copy(w, respBody)
-						RecordRequest(RequestLog{
+						s.recordRequest(r, RequestLog{
 							ID:         fmt.Sprintf("req_%d", time.Now().UnixNano()),
 							Timestamp:  start,
 							Endpoint:   "/v1/messages",
@@ -206,7 +206,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 
 	respBody, isStream, statusCode, err := s.router.Execute(r.Context(), &chatReq)
 	if err != nil {
-		RecordRequest(RequestLog{
+		s.recordRequest(r, RequestLog{
 			ID:              fmt.Sprintf("req_%d", time.Now().UnixNano()),
 			Timestamp:       start,
 			Endpoint:        "/v1/messages",
@@ -225,7 +225,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	if statusCode >= 400 {
 		errBytes, _ := io.ReadAll(respBody)
 		errMsg := ExtractErrorMessage(errBytes, statusCode)
-		RecordRequest(RequestLog{
+		s.recordRequest(r, RequestLog{
 			ID:              fmt.Sprintf("req_%d", time.Now().UnixNano()),
 			Timestamp:       start,
 			Endpoint:        "/v1/messages",
@@ -250,7 +250,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 
 		flusher, _ := w.(http.Flusher)
 		translateOpenAIToAnthropicSSE(respBody, w, flusher, req.Model, r.Context())
-		RecordRequest(RequestLog{
+		s.recordRequest(r, RequestLog{
 			ID:            fmt.Sprintf("req_%d", time.Now().UnixNano()),
 			Timestamp:     start,
 			Endpoint:      "/v1/messages",
@@ -378,7 +378,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 	if len(openAIResp.Choices) > 0 {
 		respSnippet = TruncatePreview(openAIResp.Choices[0].Message.Content, 200)
 	}
-	RecordRequest(RequestLog{
+	s.recordRequest(r, RequestLog{
 		ID:              fmt.Sprintf("req_%d", time.Now().UnixNano()),
 		Timestamp:       start,
 		Endpoint:        "/v1/messages",

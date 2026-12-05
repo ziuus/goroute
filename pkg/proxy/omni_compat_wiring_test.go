@@ -93,8 +93,8 @@ func TestOmniCompatRoutesRequireKey(t *testing.T) {
 	status, body = compatDo(t, http.MethodPatch, ts.URL+"/v1/me/quota/openai",
 		strings.NewReader(`{"consent":true}`),
 		map[string]string{"Authorization": "Bearer sk-goroute-test-key", "Content-Type": "application/json"})
-	if status != http.StatusOK || !strings.Contains(body, `"consented":true`) {
-		t.Errorf("me/quota PATCH = %d %s", status, body)
+	if status != http.StatusBadRequest || !strings.Contains(body, "lendingPercent") {
+		t.Errorf("me/quota PATCH validation = %d %s", status, body)
 	}
 }
 
@@ -300,8 +300,8 @@ func TestOmniCompatCloudAgents(t *testing.T) {
 	}
 
 	status, body = compatJSONPost(t, ts.URL+"/v1/agents/tasks",
-		`{"providerId":"devin","prompt":"fix the build","source":{"repoUrl":"https://github.com/o/r"}}`)
-	if status != http.StatusOK || !strings.Contains(body, `"externalId":"devin-1"`) {
+		`{"providerId":"devin","prompt":"fix the build","source":{"repoName":"r","repoUrl":"https://github.com/o/r"}}`)
+	if status != http.StatusCreated || !strings.Contains(body, `"externalId":"devin-1"`) {
 		t.Fatalf("create task = %d %s", status, body)
 	}
 	if createPath != "/sessions" || createAuth != "Bearer agent-secret-value" {
@@ -326,7 +326,7 @@ func TestOmniCompatCloudAgents(t *testing.T) {
 		t.Errorf("delete task = %d %s", status, body)
 	}
 	status, body = compatJSONPost(t, ts.URL+"/v1/agents/tasks",
-		`{"providerId":"nope","prompt":"x","source":{"repoUrl":"https://github.com/o/r"}}`)
+		`{"providerId":"nope","prompt":"x","source":{"repoName":"r","repoUrl":"https://github.com/o/r"}}`)
 	if status != http.StatusBadRequest || !strings.Contains(body, "Unknown provider") {
 		t.Errorf("unknown provider = %d %s", status, body)
 	}
@@ -522,7 +522,10 @@ func TestOmniCompatSelfSessions(t *testing.T) {
 	ts := newReloadedServer(t, compatKeyYAML)
 	RecordRequest(RequestLog{
 		ID: "session-log-1", Timestamp: time.Now(), Endpoint: "/v1/chat/completions",
-		Model: "gpt-5", Provider: "openai", StatusCode: 200, InputTokens: 4, OutputTokens: 2,
+		Model: "gpt-4o", Provider: "openai", StatusCode: 200, InputTokens: 4, OutputTokens: 2,
+		APIKeyID: "key_self", APIKeyName: "Self Key", Client: "codex",
+		ClientSessionID: "client-sess-1", ProjectName: "proj", PromptPreview: "hello",
+		ResponsePreview: "hi there",
 	})
 	auth := map[string]string{"Authorization": "Bearer sk-goroute-test-key"}
 	status, body := compatDo(t, http.MethodGet, ts.URL+"/v1/me/sessions", nil, auth)
@@ -544,7 +547,8 @@ func TestOmniCompatSelfSessions(t *testing.T) {
 		t.Errorf("session detail = %d %s", status, body)
 	}
 	status, body = compatDo(t, http.MethodGet, ts.URL+"/v1/me/sessions/"+id+"/messages", nil, auth)
-	if status != http.StatusOK || !strings.Contains(body, `"capturing":false`) {
+	if status != http.StatusOK || !strings.Contains(body, `"capturing":true`) ||
+		!strings.Contains(body, `"user":"hello"`) || !strings.Contains(body, `"assistant":"hi there"`) {
 		t.Errorf("session messages = %d %s", status, body)
 	}
 	status, body = compatDo(t, http.MethodGet, ts.URL+"/v1/me/sessions/sess_missing", nil, auth)

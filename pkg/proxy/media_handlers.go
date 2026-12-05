@@ -305,6 +305,9 @@ func (s *Server) handleVideoGenerations(w http.ResponseWriter, r *http.Request) 
 		writeMediaError(w, err)
 		return
 	}
+	// Persist the generated video so the response URL is served by this gateway
+	// (OmniRoute's media sink) instead of an auth-gated provider URL.
+	s.storeGeneratedVideoMedia(r, sel.credential, result)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
 }

@@ -32,6 +32,19 @@ type RequestLog struct {
 	ClientIP        string    `json:"client_ip,omitempty"`
 	UserAgent       string    `json:"user_agent,omitempty"`
 	TTFBMs          int64     `json:"ttfb_ms,omitempty"`
+
+	// Caller attribution, resolved from the request's key and client headers the
+	// same way OmniRoute's usage history records it.
+	APIKeyID        string   `json:"api_key_id,omitempty"`
+	APIKeyName      string   `json:"api_key_name,omitempty"`
+	Client          string   `json:"client,omitempty"`
+	ClientSessionID string   `json:"client_session_id,omitempty"`
+	ProjectName     string   `json:"project_name,omitempty"`
+	ProjectRepo     string   `json:"project_repo,omitempty"`
+	ProjectPath     string   `json:"project_path,omitempty"`
+	ProjectSource   string   `json:"project_source,omitempty"`
+	GitBranch       string   `json:"git_branch,omitempty"`
+	ToolNames       []string `json:"tool_names,omitempty"`
 }
 
 // LogHub manages the in-memory request ring buffer and live SSE subscribers
@@ -186,6 +199,23 @@ func RecentLogs(limit int) []RequestLog {
 	}
 	out := make([]RequestLog, limit)
 	copy(out, globalLogHub.logs[len(globalLogHub.logs)-limit:])
+	return out
+}
+
+// RecentLogsForKey returns up to limit of the newest requests attributed to the
+// given API key, newest last.
+func RecentLogsForKey(keyID string, limit int) []RequestLog {
+	globalLogHub.mu.RLock()
+	defer globalLogHub.mu.RUnlock()
+	out := make([]RequestLog, 0, limit)
+	for i := len(globalLogHub.logs) - 1; i >= 0 && (limit <= 0 || len(out) < limit); i-- {
+		if globalLogHub.logs[i].APIKeyID == keyID {
+			out = append(out, globalLogHub.logs[i])
+		}
+	}
+	for left, right := 0, len(out)-1; left < right; left, right = left+1, right-1 {
+		out[left], out[right] = out[right], out[left]
+	}
 	return out
 }
 
