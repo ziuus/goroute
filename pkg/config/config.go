@@ -18,31 +18,33 @@ type ServerConfig struct {
 }
 
 type AccountConfig struct {
-	ID           string    `yaml:"id" json:"id"`
-	Pool         string    `yaml:"pool,omitempty" json:"pool,omitempty"`
-	Email        string    `yaml:"email,omitempty" json:"email,omitempty"`
-	RefreshToken string    `yaml:"refresh_token,omitempty" json:"refresh_token,omitempty"`
-	AccessToken  string    `yaml:"access_token,omitempty" json:"access_token,omitempty"`
-	ExpiresAt    time.Time `yaml:"expires_at,omitempty" json:"expires_at,omitempty"`
-	ProjectID    string    `yaml:"project_id,omitempty" json:"project_id,omitempty"`
-	ProfileARN   string    `yaml:"profile_arn,omitempty" json:"profile_arn,omitempty"`
-	APIKey       string    `yaml:"api_key,omitempty" json:"api_key,omitempty"`
-	AccountID    string    `yaml:"account_id,omitempty" json:"account_id,omitempty"`
-	Status       string    `yaml:"status,omitempty" json:"status,omitempty"`
-	Disabled     bool      `yaml:"disabled,omitempty" json:"disabled,omitempty"`
-	Weight       float64   `yaml:"weight,omitempty" json:"weight,omitempty"`
+	ID            string         `yaml:"id" json:"id"`
+	Pool          string         `yaml:"pool,omitempty" json:"pool,omitempty"`
+	Email         string         `yaml:"email,omitempty" json:"email,omitempty"`
+	RefreshToken  string         `yaml:"refresh_token,omitempty" json:"refresh_token,omitempty"`
+	AccessToken   string         `yaml:"access_token,omitempty" json:"access_token,omitempty"`
+	ExpiresAt     time.Time      `yaml:"expires_at,omitempty" json:"expires_at,omitempty"`
+	ProjectID     string         `yaml:"project_id,omitempty" json:"project_id,omitempty"`
+	ProfileARN    string         `yaml:"profile_arn,omitempty" json:"profile_arn,omitempty"`
+	APIKey        string         `yaml:"api_key,omitempty" json:"api_key,omitempty"`
+	QuotaEndpoint map[string]any `yaml:"quota_endpoint,omitempty" json:"quota_endpoint,omitempty"`
+	AccountID     string         `yaml:"account_id,omitempty" json:"account_id,omitempty"`
+	Status        string         `yaml:"status,omitempty" json:"status,omitempty"`
+	Disabled      bool           `yaml:"disabled,omitempty" json:"disabled,omitempty"`
+	Weight        float64        `yaml:"weight,omitempty" json:"weight,omitempty"`
 }
 
 type ProviderConfig struct {
-	ID           string            `yaml:"id"`
-	Type         string            `yaml:"type"` // "openai", "antigravity", "kiro"
-	BaseURL      string            `yaml:"base_url,omitempty"`
-	APIKey       string            `yaml:"api_key,omitempty"`
-	RefreshToken string            `yaml:"refresh_token,omitempty"`
-	ProfileARN   string            `yaml:"profile_arn,omitempty"`
-	Strategy     string            `yaml:"strategy,omitempty"` // "priority", "round_robin", "balanced"
-	Headers      map[string]string `yaml:"headers,omitempty"`
-	Accounts     []AccountConfig   `yaml:"accounts,omitempty"`
+	ID            string            `yaml:"id"`
+	Type          string            `yaml:"type"` // "openai", "antigravity", "kiro"
+	BaseURL       string            `yaml:"base_url,omitempty"`
+	APIKey        string            `yaml:"api_key,omitempty"`
+	RefreshToken  string            `yaml:"refresh_token,omitempty"`
+	ProfileARN    string            `yaml:"profile_arn,omitempty"`
+	Strategy      string            `yaml:"strategy,omitempty"` // "priority", "round_robin", "balanced"
+	Headers       map[string]string `yaml:"headers,omitempty"`
+	QuotaEndpoint map[string]any    `yaml:"quota_endpoint,omitempty"`
+	Accounts      []AccountConfig   `yaml:"accounts,omitempty"`
 }
 
 type ComboTarget struct {

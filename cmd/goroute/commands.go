@@ -336,7 +336,7 @@ func NewServeCmd() *cobra.Command {
 			if err := srv.Reload(); err != nil {
 				fmt.Printf("⚠️ Initial configuration load warning: %v\n", err)
 			}
-			srv.StartModelSyncScheduler(cmd.Context(), 15*time.Minute)
+			srv.StartModelSyncScheduler(cmd.Context(), 6*time.Hour)
 
 			sigChan := make(chan os.Signal, 1)
 			signal.Notify(sigChan, syscall.SIGHUP)

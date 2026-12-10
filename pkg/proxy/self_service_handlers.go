@@ -838,10 +838,6 @@ func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now
 				continue
 			}
 			if dim.Unit == "percent" {
-				// The account bar is the provider saturation signal
-				// (selfViewPersonal/selfViewPercent read the gate's cached
-				// plan-window reading); the key's part is its weight share of the
-				// account's used amount, the split splitExternalUsage applies.
 				fairShare := weight / 100 * dim.Limit
 				reading, ok := s.providerSaturation(pool.ConnectionID, poolProviderID, dim.Window)
 				if !ok {
@@ -858,9 +854,13 @@ func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now
 					continue
 				}
 				accountUsed := reading.Used * dim.Limit
-				consumed := weight / 100 * accountUsed
+				consumed, internal, external, _, _, _, _, attrOK := s.percentAttribution(pool, pool.ConnectionID, poolProviderID, dim.Window, key.ID, dim.Limit, reading, time.Now().UTC())
+				if !attrOK {
+					consumed = weight / 100 * accountUsed
+				}
 				account := map[string]any{
 					"used": accountUsed, "status": "ok",
+					"internal": internal, "external": external,
 				}
 				if reading.ResetAt != "" {
 					account["resetAt"] = reading.ResetAt
@@ -870,6 +870,7 @@ func (s *Server) buildSelfQuotaView(key *config.VirtualKey, provider string, now
 					"account": account,
 					"yourShare": map[string]any{
 						"fairShare": fairShare, "consumed": consumed,
+						"attributed": internal, "external": external,
 						"remaining": math.Max(0, fairShare-consumed), "status": "ok",
 					},
 				})

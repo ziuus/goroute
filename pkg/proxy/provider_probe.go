@@ -7,7 +7,9 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ziuus/goroute/pkg/catalog"
@@ -264,6 +266,22 @@ func (s *Server) probeProviderUsage(connection, providerID string) (map[string]q
 		}
 		return windows, "chatgpt:/backend-api/wham/usage", nil
 	default:
+		provider, _ = s.providerConfig(connection)
+		endpoint := provider.QuotaEndpoint
+		if len(endpoint) == 0 {
+			// Account-level quota endpoints can be configured per account in
+			// OmniRoute's providerSpecificData; mirror that by checking the
+			// matching account entry.
+			for _, account := range provider.Accounts {
+				if strings.EqualFold(account.ID, connection) && len(account.QuotaEndpoint) > 0 {
+					endpoint = account.QuotaEndpoint
+					break
+				}
+			}
+		}
+		if len(endpoint) > 0 {
+			return s.probeQuotaEndpoint(provider, endpoint, provider.APIKey)
+		}
 		return nil, "", fmt.Errorf("no usage probe for provider %s", providerID)
 	}
 }
@@ -337,14 +355,18 @@ func (s *Server) providerSaturation(connection, providerID, window string) (quot
 	}
 	s.ensureProviderUsage(connection, providerID)
 	snapshot, ok := s.providerState.Get(connection)
-	if !ok || !s.providerState.UsageFresh(snapshot, time.Now().UTC()) {
-		return quota.ProviderWindow{}, false
+	if ok && s.providerState.UsageFresh(snapshot, time.Now().UTC()) {
+		reading, ok := snapshot.Windows[window]
+		if ok {
+			return reading, true
+		}
 	}
-	reading, ok := snapshot.Windows[window]
-	if !ok {
-		return quota.ProviderWindow{}, false
+	// Fall back to header-derived saturation when no fresh provider probe
+	// exists, mirroring saturationSignals.getTokenHeaderSaturation.
+	if hw, ok := HeaderSaturation(connection, providerID); ok {
+		return hw, true
 	}
-	return reading, true
+	return quota.ProviderWindow{}, false
 }
 
 // providerModels returns the connection's synced models when the snapshot is
@@ -363,3 +385,365 @@ func (s *Server) providerModels(connection, providerID string) []string {
 	}
 	return append([]string(nil), entry.Models...)
 }
+
+// ─── operator-configured quota endpoints (openaiCompatible.ts parity) ────────
+
+type rateLimitHeaderSnapshot struct {
+	limit     float64
+	remaining float64
+	resetAt   int64
+	ts        time.Time
+}
+
+var (
+	rateLimitHeaderMu sync.Mutex
+	rateLimitHeaders  = map[string]rateLimitHeaderSnapshot{}
+)
+
+// StoreRateLimitHeaders records rate-limit headers from an upstream response,
+// mirroring saturationSignals.storeRateLimitHeaders. It is safe for concurrent
+// use and never panics on malformed input.
+func StoreRateLimitHeaders(connection, provider string, headers any) {
+	if connection == "" {
+		return
+	}
+	lower := map[string]string{}
+	switch typed := headers.(type) {
+	case http.Header:
+		for key, values := range typed {
+			if len(values) > 0 {
+				lower[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(values[0])
+			}
+		}
+	case map[string]string:
+		for key, value := range typed {
+			lower[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(value)
+		}
+	case map[string][]string:
+		for key, values := range typed {
+			if len(values) > 0 {
+				lower[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(values[0])
+			}
+		}
+	default:
+		return
+	}
+	key := strings.ToLower(provider) + ":" + connection
+
+	limitStr := lower["anthropic-ratelimit-requests-limit"]
+	if limitStr == "" {
+		limitStr = lower["x-ratelimit-limit-requests"]
+	}
+	if limitStr == "" {
+		limitStr = lower["x-ratelimit-limit"]
+	}
+	remainingStr := lower["anthropic-ratelimit-requests-remaining"]
+	if remainingStr == "" {
+		remainingStr = lower["x-ratelimit-remaining-requests"]
+	}
+	if remainingStr == "" {
+		remainingStr = lower["x-ratelimit-remaining"]
+	}
+
+	snapshot := rateLimitHeaderSnapshot{ts: time.Now().UTC()}
+	hasToken := false
+	if limitStr != "" && remainingStr != "" {
+		if limit, err := strconv.ParseFloat(limitStr, 64); err == nil {
+			if remaining, err := strconv.ParseFloat(remainingStr, 64); err == nil && limit > 0 {
+				snapshot.limit = limit
+				snapshot.remaining = remaining
+				hasToken = true
+			}
+		}
+	}
+
+	// Token-window headers take precedence for the saturation value.
+	for _, candidate := range []struct {
+		limitKey, remainingKey, resetKey string
+	}{
+		{"anthropic-ratelimit-tokens-limit", "anthropic-ratelimit-tokens-remaining", "anthropic-ratelimit-tokens-reset"},
+		{"x-ratelimit-limit-tokens", "x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens"},
+		{"anthropic-ratelimit-input-tokens-limit", "anthropic-ratelimit-input-tokens-remaining", "anthropic-ratelimit-input-tokens-reset"},
+	} {
+		if v := lower[candidate.limitKey]; v != "" {
+			if limit, err := strconv.ParseFloat(v, 64); err == nil && limit > 0 {
+				if remStr := lower[candidate.remainingKey]; remStr != "" {
+					if remaining, err := strconv.ParseFloat(remStr, 64); err == nil {
+						snapshot.limit = limit
+						snapshot.remaining = remaining
+						hasToken = true
+						if resetStr := lower[candidate.resetKey]; resetStr != "" {
+							snapshot.resetAt = parseResetHeader(resetStr, time.Now().UTC())
+						}
+						break
+					}
+				}
+			}
+		}
+	}
+
+	if !hasToken {
+		return
+	}
+	rateLimitHeaderMu.Lock()
+	defer rateLimitHeaderMu.Unlock()
+	rateLimitHeaders[key] = snapshot
+}
+
+func parseResetHeader(raw string, now time.Time) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		if n > 1e12 {
+			return n
+		}
+		if n > 0 {
+			return now.Add(time.Duration(n) * time.Second).UnixMilli()
+		}
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t.UnixMilli()
+	}
+	return 0
+}
+
+// HeaderSaturation returns a provider-window reading derived from previously
+// stored rate-limit headers, mirroring getTokenHeaderSaturation. It is fresh
+// for 5 minutes.
+func HeaderSaturation(connection, provider string) (quota.ProviderWindow, bool) {
+	key := strings.ToLower(provider) + ":" + connection
+	rateLimitHeaderMu.Lock()
+	snapshot, ok := rateLimitHeaders[key]
+	rateLimitHeaderMu.Unlock()
+	if !ok || snapshot.limit <= 0 || time.Since(snapshot.ts) > 5*time.Minute {
+		return quota.ProviderWindow{}, false
+	}
+	used := snapshot.limit - snapshot.remaining
+	saturation := used / snapshot.limit
+	if saturation < 0 {
+		saturation = 0
+	}
+	if saturation > 1 {
+		saturation = 1
+	}
+	reset := ""
+	if snapshot.resetAt > 0 {
+		reset = time.UnixMilli(snapshot.resetAt).UTC().Format(time.RFC3339)
+	}
+	return quota.ProviderWindow{Used: saturation, ResetAt: reset}, true
+}
+
+func (s *Server) probeQuotaEndpoint(provider config.ProviderConfig, endpoint map[string]any, apiKey string) (map[string]quota.ProviderWindow, string, error) {
+	urlValue, _ := endpoint["url"].(string)
+	if strings.TrimSpace(urlValue) == "" {
+		return nil, "", fmt.Errorf("quota endpoint has no url")
+	}
+	method := "GET"
+	if m, ok := endpoint["method"].(string); ok && strings.TrimSpace(m) != "" {
+		method = strings.ToUpper(strings.TrimSpace(m))
+	}
+	req, err := http.NewRequest(method, urlValue, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	auth := "bearer"
+	if a, ok := endpoint["auth"].(string); ok && strings.TrimSpace(a) != "" {
+		auth = strings.ToLower(strings.TrimSpace(a))
+	}
+	if apiKey != "" {
+		switch auth {
+		case "bearer":
+			req.Header.Set("Authorization", "Bearer "+apiKey)
+		case "x-api-key":
+			req.Header.Set("X-Api-Key", apiKey)
+		}
+	}
+	if headers, ok := endpoint["headers"].(map[string]any); ok {
+		for key, value := range headers {
+			req.Header.Set(key, fmt.Sprint(value))
+		}
+	}
+	resp, err := providerHTTPClient().Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("quota endpoint status %d", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, "", err
+	}
+	var body any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, "", err
+	}
+
+	mapping := endpoint
+	if quotas, ok := endpoint["quotas"].(map[string]any); ok && len(quotas) > 0 {
+		for _, value := range quotas {
+			if m, ok := value.(map[string]any); ok {
+				mapping = m
+				break
+			}
+		}
+	}
+
+	resolve := func(key string) any {
+		if path, ok := mapping[key].(string); ok && strings.TrimSpace(path) != "" {
+			return resolvePath(body, path)
+		}
+		if value, ok := mapping[key]; ok && value != nil {
+			return value
+		}
+		if obj, ok := body.(map[string]any); ok {
+			if value, ok := obj[key]; ok {
+				return value
+			}
+		}
+		return nil
+	}
+
+	percent := 0.0
+	hasPercent := false
+	if value := resolve("percent"); value != nil {
+		if n, ok := toFloat(value); ok {
+			percent = n
+			if percent > 1 {
+				percent = percent / 100
+			}
+			hasPercent = true
+		}
+	}
+	if !hasPercent {
+		if value := resolve("used_percent"); value != nil {
+			if n, ok := toFloat(value); ok {
+				percent = n
+				if percent > 1 {
+					percent = percent / 100
+				}
+				hasPercent = true
+			}
+		}
+	}
+	if !hasPercent {
+		if value := resolve("utilization"); value != nil {
+			if n, ok := toFloat(value); ok {
+				percent = n
+				if percent > 1 {
+					percent = percent / 100
+				}
+				hasPercent = true
+			}
+		}
+	}
+	if !hasPercent {
+		usedValue := resolve("used")
+		totalValue := resolve("total")
+		remainingValue := resolve("remaining")
+		if usedValue != nil && totalValue != nil {
+			if used, ok1 := toFloat(usedValue); ok1 {
+				if total, ok2 := toFloat(totalValue); ok2 && total > 0 {
+					percent = used / total
+					hasPercent = true
+				}
+			}
+		} else if remainingValue != nil && totalValue != nil {
+			if remaining, ok1 := toFloat(remainingValue); ok1 {
+				if total, ok2 := toFloat(totalValue); ok2 && total > 0 {
+					percent = 1 - remaining/total
+					hasPercent = true
+				}
+			}
+		}
+	}
+	if !hasPercent {
+		return nil, "", fmt.Errorf("quota endpoint did not resolve a percent")
+	}
+	percent = clampFraction(percent)
+
+	resetRaw := resolve("resetAt")
+	resetStr := ""
+	if resetRaw != nil {
+		switch v := resetRaw.(type) {
+		case string:
+			resetStr = strings.TrimSpace(v)
+		case float64:
+			resetStr = strconv.FormatInt(int64(v), 10)
+		case json.Number:
+			resetStr = v.String()
+		}
+	}
+
+	windows := map[string]quota.ProviderWindow{
+		"5h":      {Used: percent, ResetAt: resetStr},
+		"weekly":  {Used: percent, ResetAt: resetStr},
+		"monthly": {Used: percent, ResetAt: resetStr},
+	}
+	return windows, "quota_endpoint", nil
+}
+
+func resolvePath(root any, path string) any {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil
+	}
+	cleaned := path
+	if strings.HasPrefix(cleaned, "$.") {
+		cleaned = cleaned[2:]
+	} else if strings.HasPrefix(cleaned, "$") {
+		cleaned = cleaned[1:]
+	}
+	parts := strings.FieldsFunc(strings.ReplaceAll(cleaned, "[", "."), func(r rune) bool { return r == '.' || r == ']' })
+	// Remove empty parts
+	filtered := []string{}
+	for _, part := range parts {
+		if strings.TrimSpace(part) != "" {
+			filtered = append(filtered, strings.TrimSpace(part))
+		}
+	}
+	cursor := root
+	for _, part := range filtered {
+		if cursor == nil {
+			return nil
+		}
+		if arr, ok := cursor.([]any); ok {
+			index, err := strconv.Atoi(part)
+			if err != nil || index < 0 || index >= len(arr) {
+				return nil
+			}
+			cursor = arr[index]
+			continue
+		}
+		if obj, ok := cursor.(map[string]any); ok {
+			cursor = obj[part]
+			continue
+		}
+		return nil
+	}
+	return cursor
+}
+
+func toFloat(value any) (float64, bool) {
+	switch v := value.(type) {
+	case float64:
+		return v, true
+	case json.Number:
+		f, err := v.Float64()
+		return f, err == nil
+	case int:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		return f, err == nil
+	}
+	return 0, false
+}
+
+// ProviderSaturation fallback to header-derived saturation.
+func init() {}

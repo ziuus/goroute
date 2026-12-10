@@ -3,6 +3,7 @@ package proxy
 import (
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/ziuus/goroute/pkg/catalog"
 	"github.com/ziuus/goroute/pkg/config"
@@ -40,6 +41,11 @@ func (s *Server) attachQuotaData() {
 			s.ledger = nil
 		}
 		s.quotaDataDir = ledgerPath
+	}
+	if s.percentLedger == nil {
+		if store, err := quota.OpenPercentLedgerStore(filepath.Join(dir, "percent_ledger.db")); err == nil {
+			s.percentLedger = store
+		}
 	}
 	if s.comboStore == nil {
 		s.comboStore = quota.NewComboStore()
@@ -116,12 +122,20 @@ func (s *Server) recordQuotaConsumption(entry RequestLog) {
 		if len(dimensions) == 0 {
 			dimensions = []quota.QuotaDimension{{Unit: "requests", Window: "hourly"}}
 		}
+		hasPercent := false
 		for _, dim := range dimensions {
 			if dim.Unit == "percent" {
+				hasPercent = true
 				continue
 			}
 			dim.PoolID = pool.ID
 			s.ledger.Consume(entry.APIKeyID, dim, quotaUnitCost(entry, dim.Unit))
+		}
+		if hasPercent && s.percentLedger != nil {
+			tokens := float64(entry.InputTokens + entry.OutputTokens)
+			if tokens > 0 {
+				s.percentLedger.RecordTokens(pool.ID, pool.ConnectionID, entry.APIKeyID, tokens, time.Now().UnixMilli())
+			}
 		}
 	}
 }

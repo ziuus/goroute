@@ -84,6 +84,7 @@ type Server struct {
 	poolStore        *quota.PoolStore
 	planStore        *quota.PlanStore
 	ledger           *quota.ConsumptionStore
+	percentLedger    *quota.PercentLedgerStore
 	comboStore       *quota.ComboStore
 	providerState    *quota.ProviderStateStore
 	quotaDataDir     string

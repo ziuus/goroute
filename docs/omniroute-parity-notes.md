@@ -56,29 +56,41 @@ Consumption and plan sources:
   `lendingUntil` onto its allocation in the store, requires a `consent` pool
   for a positive percentage, and returns the refreshed view.
 
-Remaining differences (recorded, not stubs):
+Closed gaps (implemented in this repository; covered by persistent stub-based tests in
+`pkg/quota/percent_ledger_parity_test.go`, `pkg/proxy/provider_probe_parity_test.go`,
+`pkg/proxy/model_sync_parity_test.go`, and `pkg/proxy/management_auth_parity_test.go`):
 
-- Percent attribution is not split into internal/external parts: OmniRoute
-  keeps a per-(pool, connection, window) attribution book with revision
-  compare-and-set (`src/lib/quota/percentLedger.ts`,
-  `percentAttribution.ts:144-165`) fed by every proxied request, and reports
-  `internalByKey` separately from the external split. GoRoute has no
-  percent-attribution book, so it attributes the provider account figure by
-  the pool's weights using OmniRoute's own external split rule
-  (`splitExternalUsage`, `percentAttribution.ts:55-68`). The account bar,
-  `globalUsedPercent`, clamp and units are the provider values.
-- Providers without a GoRoute usage probe fail open to 0 exactly like a failed
-  `getSaturation` read (`saturationSignals.ts:676-690`). OmniRoute covers them
-  through the per-provider `getUsageForProvider` dispatcher
-  (`open-sse/services/usage.ts:139` and its `usage/*` leaves), an
-  operator-configured `quotaEndpoint` for compatible nodes
-  (`usage/openaiCompatible.ts:11-25`), and token/rate-limit response headers
-  (`saturationSignals.ts:200-300`). GoRoute probes the Claude and Codex account
-  endpoints natively and does not implement the remaining per-provider leaves
-  or the header-only signal, so those providers read 0.
-- Management auth: OmniRoute's `requireManagementAuth` accepts a dashboard
-  session or the CLI token. GoRoute's admin group requires a valid virtual key
-  (`compatAuthorize`), the same credential the rest of the compat surface uses.
+- Percent attribution now uses a persistent percent ledger
+  (`pkg/quota/percent_ledger.go`, SQLite `percent_ledger.db`) implementing
+  `applyReading`, `attributeBook`, observation and preview, with per-key
+  routed-token counters recorded on every proxied request
+  (`recordQuotaConsumption` → `PercentLedgerStore.RecordTokens`). Self-view
+  percent windows, pool usage aggregates and preview `globalUsedPercent`
+  report `internal`, `external`, `externalCharged`, `internalByKey` and
+  `externalByKey` separately instead of applying `splitExternalUsage` to the
+  whole account figure. Provider reset times and fail-open behaviour are
+  preserved; a missing/unusable book still reports
+  `percent_attribution_unavailable`.
+- Provider coverage is no longer Claude/Codex only. `probeProviderUsage`
+  dispatches Claude and Codex natively, and any provider with an operator
+  `quota_endpoint` (on the provider or account) is probed through
+  `probeQuotaEndpoint` with JSON-path mapping (`resolvePath`) and
+  percent/used/total/remaining/resetAt handling. Rate-limit headers are
+  captured by `StoreRateLimitHeaders` and surfaced through `HeaderSaturation`
+  with a 5-minute freshness window, so providers without a native leaf still
+  report saturation from upstream headers. Missing credentials and probe
+  errors fail open to 0.
+- Model sync already runs as a persistent loop:
+  `Server.StartModelSyncScheduler` performs an initial sync and refreshes every
+  provider on a ticker (6 hours in production wiring), in addition to pool
+  create/update and startup triggers. `SyncProviderModels` discovers models
+  through each provider's `Models()` implementation, upserts them and prunes
+  removed ids; synced lists are persisted in `provider_state.json` with the
+  30-day freshness rule.
+- Management auth now accepts a virtual key, a CLI token (header/cookie/env/file),
+  or a dashboard session token (cookie/header/env/file) in addition to trusted
+  loopback internal callers (`requireManagement`/`managementAuthorized` in
+  `pkg/proxy/quota_admin.go`).
 
 ### Provider account state: percent windows and synced models
 

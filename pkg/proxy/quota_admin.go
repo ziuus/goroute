@@ -5,6 +5,8 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -47,10 +49,106 @@ func compatAdminError(w http.ResponseWriter, status int, message string) {
 }
 
 func (s *Server) requireManagement(w http.ResponseWriter, r *http.Request) bool {
-	if key, ok := s.compatAuthorize(r); ok && key != nil {
+	if s.managementAuthorized(r) {
 		return true
 	}
 	compatAdminError(w, http.StatusUnauthorized, "Unauthorized")
+	return false
+}
+
+func (s *Server) managementAuthorized(r *http.Request) bool {
+	if key, ok := s.compatAuthorize(r); ok && key != nil {
+		return true
+	}
+	if s.keyMgr == nil || !s.keyMgr.HasKeys() {
+		// Open deployment: virtual-key auth is not required, but a presented
+		// management token is still accepted.
+	}
+	if s.cliTokenValid(r) || s.dashboardSessionValid(r) {
+		return true
+	}
+	// Trusted loopback internal callers are allowed, matching OmniRoute's
+	// internal-service auth path.
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-OmniRoute-Peer-Locality")), "loopback") &&
+		strings.TrimSpace(r.Header.Get("X-OmniRoute-Video-Bridge-Broker")) != "" {
+		return true
+	}
+	return false
+}
+
+func (s *Server) readManagementToken(name string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+	for _, path := range []string{
+		filepath.Join(".", name),
+	} {
+		if raw, err := os.ReadFile(path); err == nil {
+			if value := strings.TrimSpace(string(raw)); value != "" {
+				return value
+			}
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		for _, fileName := range []string{"cli_token", "dashboard_token"} {
+			if raw, err := os.ReadFile(filepath.Join(home, ".goroute", fileName)); err == nil {
+				if value := strings.TrimSpace(string(raw)); value != "" {
+					// Only return when the requested name matches the file's role.
+					if (name == "GOROUTE_CLI_TOKEN" && fileName == "cli_token") ||
+						(name == "GOROUTE_DASHBOARD_TOKEN" && fileName == "dashboard_token") {
+						return value
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (s *Server) cliTokenValid(r *http.Request) bool {
+	token := s.readManagementToken("GOROUTE_CLI_TOKEN")
+	if token == "" {
+		return false
+	}
+	candidates := []string{
+		strings.TrimSpace(r.Header.Get("X-CLI-Token")),
+		strings.TrimSpace(r.Header.Get("X-OmniRoute-CLI-Token")),
+	}
+	if auth := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		candidates = append(candidates, strings.TrimSpace(auth[7:]))
+	}
+	if cookie, err := r.Cookie("cli_token"); err == nil {
+		candidates = append(candidates, strings.TrimSpace(cookie.Value))
+	}
+	if cookie, err := r.Cookie("goroute_cli_token"); err == nil {
+		candidates = append(candidates, strings.TrimSpace(cookie.Value))
+	}
+	for _, candidate := range candidates {
+		if candidate != "" && candidate == token {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) dashboardSessionValid(r *http.Request) bool {
+	token := s.readManagementToken("GOROUTE_DASHBOARD_TOKEN")
+	if token == "" {
+		return false
+	}
+	candidates := []string{
+		strings.TrimSpace(r.Header.Get("X-Dashboard-Token")),
+	}
+	for _, name := range []string{"goroute_session", "session", "auth_token"} {
+		if cookie, err := r.Cookie(name); err == nil {
+			candidates = append(candidates, strings.TrimSpace(cookie.Value))
+		}
+	}
+	for _, candidate := range candidates {
+		if candidate != "" && candidate == token {
+			return true
+		}
+	}
 	return false
 }
 
@@ -390,8 +488,19 @@ func (s *Server) handleQuotaPoolUsage(w http.ResponseWriter, r *http.Request) {
 			perKey = map[string]float64{}
 			if reading, ok := s.providerSaturation(pool.ConnectionID, plan.Provider, dim.Window); ok {
 				total = math.Min(1, math.Max(0, reading.Used)) * limit
-				for _, allocation := range pool.Allocations {
-					perKey[allocation.APIKeyID] = allocation.Weight / 100 * total
+				_, _, _, _, _, _, consumedByKey, attrOK := s.percentAttribution(pool, pool.ConnectionID, plan.Provider, dim.Window, "", limit, reading, now)
+				if attrOK {
+					for _, allocation := range pool.Allocations {
+						if value, ok := consumedByKey[allocation.APIKeyID]; ok {
+							perKey[allocation.APIKeyID] = value
+						} else {
+							perKey[allocation.APIKeyID] = allocation.Weight / 100 * total
+						}
+					}
+				} else {
+					for _, allocation := range pool.Allocations {
+						perKey[allocation.APIKeyID] = allocation.Weight / 100 * total
+					}
 				}
 			}
 		}
