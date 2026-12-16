@@ -173,9 +173,10 @@ func (s *RadarStore) InsertOrUpdateModels(provider string, models []string) (int
 			INSERT OR REPLACE INTO radar_catalog (id, provider, model, status, latency_p50, latency_p99, success_rate, free_tier, updated_at)
 			VALUES (?, ?, ?, 'online', 220, 650, 1.0, 0, CURRENT_TIMESTAMP)
 		`, id, provider, m)
-		if err == nil {
-			count++
+		if err != nil {
+			return count, err
 		}
+		count++
 	}
 	return count, nil
 }
@@ -207,10 +208,12 @@ func (s *RadarStore) PruneRemovedModels(provider string, activeModels []string) 
 	var toDelete []string
 	for rows.Next() {
 		var id, model string
-		if err := rows.Scan(&id, &model); err == nil {
-			if _, ok := activeSet[model]; !ok {
-				toDelete = append(toDelete, id)
-			}
+		if err := rows.Scan(&id, &model); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if _, ok := activeSet[model]; !ok {
+			toDelete = append(toDelete, id)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -236,11 +239,17 @@ func (s *RadarStore) PruneRemovedModels(provider string, activeModels []string) 
 
 	pruned := 0
 	for _, id := range toDelete {
-		if res, err := stmt.Exec(id); err == nil {
-			if n, _ := res.RowsAffected(); n > 0 {
-				pruned += int(n)
-			}
+		res, err := stmt.Exec(id)
+		if err != nil {
+			_ = tx.Rollback()
+			return 0, err
 		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			_ = tx.Rollback()
+			return 0, err
+		}
+		pruned += int(n)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err

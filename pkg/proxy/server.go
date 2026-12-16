@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -3789,6 +3790,8 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{"status": "ok", "models": models})
 }
 
+var errCatalogWrite = errors.New("catalog update failed")
+
 // SyncProviderModels fetches models from the active provider in the router, persists them to RadarStore, and prunes stale entries.
 func (s *Server) SyncProviderModels(ctx context.Context, id string) ([]string, int, int, error) {
 	p, ok := s.router.GetProvider(id)
@@ -3802,15 +3805,27 @@ func (s *Server) SyncProviderModels(ctx context.Context, id string) ([]string, i
 	}
 
 	modelNames := make([]string, 0, len(models))
+	seen := make(map[string]bool, len(models))
 	for _, m := range models {
-		if m.ID != "" {
-			modelNames = append(modelNames, m.ID)
+		name := strings.TrimSpace(m.ID)
+		if name != "" && !seen[name] {
+			modelNames = append(modelNames, name)
+			seen[name] = true
 		}
+	}
+	if len(modelNames) == 0 {
+		return nil, 0, 0, fmt.Errorf("provider %q returned no usable models; existing catalog retained", id)
 	}
 
 	radarStore := storage.GetRadarStore()
-	savedCount, _ := radarStore.InsertOrUpdateModels(id, modelNames)
-	prunedCount, _ := radarStore.PruneRemovedModels(id, modelNames)
+	savedCount, err := radarStore.InsertOrUpdateModels(id, modelNames)
+	if err != nil {
+		return nil, savedCount, 0, fmt.Errorf("%w: save: %w", errCatalogWrite, err)
+	}
+	prunedCount, err := radarStore.PruneRemovedModels(id, modelNames)
+	if err != nil {
+		return nil, savedCount, 0, fmt.Errorf("%w: prune: %w", errCatalogWrite, err)
+	}
 	return modelNames, savedCount, prunedCount, nil
 }
 
@@ -3886,9 +3901,15 @@ func (s *Server) handleSyncModels(w http.ResponseWriter, r *http.Request) {
 	modelNames, savedCount, prunedCount, err := s.SyncProviderModels(ctx, id)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
+		status, message := http.StatusBadGateway, err.Error()
+		if errors.Is(err, errCatalogWrite) {
+			log.Printf("Model sync for %q: %v", id, err)
+			status, message = http.StatusInternalServerError, errCatalogWrite.Error()
+		}
+		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"status": "error",
-			"error":  fmt.Sprintf("failed to sync models: %s", err.Error()),
+			"error":  "failed to sync models: " + message,
 		})
 		return
 	}

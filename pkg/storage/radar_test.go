@@ -49,3 +49,30 @@ func TestRadarStoreInsertAndPruneModels(t *testing.T) {
 		}
 	}
 }
+
+func TestModelSyncSurfacesStorageFailures(t *testing.T) {
+	db, err := InitDB(filepath.Join(t.TempDir(), "failure.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := &RadarStore{db: db}
+	store.ensureTable()
+	if _, err := store.InsertOrUpdateModels("prov", []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"INSERT", "DELETE"} {
+		if _, err := db.db.Exec("CREATE TRIGGER reject_" + op + " BEFORE " + op + " ON radar_catalog BEGIN SELECT RAISE(ABORT, 'read only'); END"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := store.InsertOrUpdateModels("prov", []string{"c"}); err == nil || n != 0 {
+		t.Fatalf("insert returned %d, %v", n, err)
+	}
+	if n, err := store.PruneRemovedModels("prov", []string{"c"}); err == nil || n != 0 {
+		t.Fatalf("prune returned %d, %v", n, err)
+	}
+	if rows, err := store.ListEntries(); err != nil || len(rows) != 2 {
+		t.Fatalf("catalog changed: %v, %v", rows, err)
+	}
+}

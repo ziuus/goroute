@@ -3,6 +3,8 @@ package proxy
 import (
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -17,8 +19,8 @@ type modelSyncProvider struct {
 	models []string
 }
 
-func (p *modelSyncProvider) ID() string   { return p.id }
-func (p *modelSyncProvider) Type() string { return "stub" }
+func (p *modelSyncProvider) ID() string      { return p.id }
+func (p *modelSyncProvider) Type() string    { return "stub" }
 func (p *modelSyncProvider) IsHealthy() bool { return true }
 func (p *modelSyncProvider) ChatCompletion(context.Context, *providers.ChatRequest) (io.ReadCloser, bool, int, error) {
 	return nil, false, 501, nil
@@ -55,7 +57,15 @@ func TestModelSyncParityLoopAndPrune(t *testing.T) {
 		t.Fatalf("first sync = %v saved=%d pruned=%d", models, saved, pruned)
 	}
 
-	provider.setModels([]string{"model-a"})
+	provider.setModels([]string{" ", ""})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/providers/syncprov/sync-models", nil))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("empty catalog returned %d: %s", rec.Code, rec.Body)
+	}
+
+	// The second model should still be available to prune after an empty sync.
+	provider.setModels([]string{" model-a ", "model-a"})
 	models, saved, pruned, err = srv.SyncProviderModels(context.Background(), "syncprov")
 	if err != nil {
 		t.Fatal(err)
