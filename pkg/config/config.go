@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -94,16 +95,30 @@ func DefaultConfig() *Config {
 }
 
 func Load(path string) (*Config, error) {
+	return load(path, true)
+}
+
+// LoadForEdit keeps environment references intact when writing the config back.
+func LoadForEdit(path string) (*Config, error) {
+	cfg, err := load(path, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return DefaultConfig(), nil
+	}
+	return cfg, err
+}
+
+func load(path string, expand bool) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config file: %w", err)
 	}
 
-	// Expand environment variables
-	expanded := os.ExpandEnv(string(data))
+	if expand {
+		data = []byte(os.ExpandEnv(string(data)))
+	}
 
 	cfg := DefaultConfig()
-	if err := yaml.Unmarshal([]byte(expanded), cfg); err != nil {
+	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse yaml: %w", err)
 	}
 

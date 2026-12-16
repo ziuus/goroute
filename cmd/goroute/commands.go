@@ -186,10 +186,14 @@ func NewServeCmd() *cobra.Command {
 
 			// Load config if exists, otherwise create default
 			cfg, err := config.Load(cfgPath)
-			if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
 				fmt.Printf("Notice: No config at %s, using defaults.\n", cfgPath)
 				cfg = config.DefaultConfig()
-				_ = cfg.Save(cfgPath)
+				if err := cfg.Save(cfgPath); err != nil {
+					return err
+				}
+			} else if err != nil {
+				return err
 			}
 
 			if port != 0 {
@@ -460,9 +464,9 @@ func NewAuthCmd() *cobra.Command {
 			}
 
 			// Update config.yaml
-			cfg, _ := config.Load(defaultCfg)
-			if cfg == nil {
-				cfg = config.DefaultConfig()
+			cfg, err := config.LoadForEdit(defaultCfg)
+			if err != nil {
+				return err
 			}
 
 			// Find or create antigravity provider
@@ -496,7 +500,9 @@ func NewAuthCmd() *cobra.Command {
 				})
 			}
 
-			_ = cfg.Save(defaultCfg)
+			if err := cfg.Save(defaultCfg); err != nil {
+				return err
+			}
 
 			fmt.Println("✅ Successfully connected Antigravity account!")
 			fmt.Printf("   Account ID: %s\n", acc.ID)
@@ -548,9 +554,9 @@ func NewAuthCmd() *cobra.Command {
 			}
 
 			defaultCfg, _ := defaultPaths()
-			cfg, err := config.Load(defaultCfg)
+			cfg, err := config.LoadForEdit(defaultCfg)
 			if err != nil {
-				cfg = config.DefaultConfig()
+				return err
 			}
 
 			imported := 0
@@ -978,9 +984,9 @@ func NewProviderCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := args[0]
 			defaultCfg, _ := defaultPaths()
-			cfg, err := config.Load(defaultCfg)
+			cfg, err := config.LoadForEdit(defaultCfg)
 			if err != nil {
-				cfg = config.DefaultConfig()
+				return err
 			}
 
 			if baseURL == "" {
@@ -1073,10 +1079,8 @@ func NewComboCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			defaultCfg, _ := defaultPaths()
-			cfg, err := config.Load(defaultCfg)
-			if errors.Is(err, os.ErrNotExist) {
-				cfg = config.DefaultConfig()
-			} else if err != nil {
+			cfg, err := config.LoadForEdit(defaultCfg)
+			if err != nil {
 				return err
 			}
 
@@ -1197,9 +1201,9 @@ func NewSyncCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("antigravity import error: %w", err)
 				}
-				cfg, err := config.Load(defaultCfg)
+				cfg, err := config.LoadForEdit(defaultCfg)
 				if err != nil {
-					cfg = config.DefaultConfig()
+					return err
 				}
 				pIdx := -1
 				for i, p := range cfg.Providers {

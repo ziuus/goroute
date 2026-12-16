@@ -40,3 +40,46 @@ func TestComboTargets(t *testing.T) {
 		t.Fatal("overwrote invalid config")
 	}
 }
+
+func TestComboPreservesKeyReference(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PRIMARY_KEY", "test-only-value")
+	path := filepath.Join(home, ".goroute", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("providers:\n  - id: primary\n    api_key: $PRIMARY_KEY\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := NewComboCmd()
+	cmd.SetArgs([]string{"add", "frontier", "--targets", "primary/org/model"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := config.LoadForEdit(path)
+	if err != nil || len(raw.Providers) != 1 || raw.Providers[0].APIKey != "$PRIMARY_KEY" {
+		t.Fatal("lost environment reference", err)
+	}
+	live, err := config.Load(path)
+	if err != nil || live.Providers[0].APIKey != "test-only-value" {
+		t.Fatal("runtime expansion failed", err)
+	}
+}
+
+func TestServeRejectsInvalidConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	const invalid = "providers: ["
+	if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := NewServeCmd()
+	cmd.SetArgs([]string{"--config", path})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("accepted invalid config")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != invalid {
+		t.Fatal("modified invalid config", err)
+	}
+}
