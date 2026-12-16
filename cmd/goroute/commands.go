@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -1073,24 +1074,20 @@ func NewComboCmd() *cobra.Command {
 			name := args[0]
 			defaultCfg, _ := defaultPaths()
 			cfg, err := config.Load(defaultCfg)
-			if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
 				cfg = config.DefaultConfig()
+			} else if err != nil {
+				return err
 			}
 
-			targetList := strings.Split(targetsStr, ",")
 			var targets []config.ComboTarget
-			for _, t := range targetList {
-				parts := strings.Split(strings.TrimSpace(t), "/")
-				if len(parts) == 2 {
-					targets = append(targets, config.ComboTarget{
-						ProviderID: parts[0],
-						Model:      parts[1],
-					})
+			for _, t := range strings.Split(targetsStr, ",") {
+				provider, model, ok := strings.Cut(t, "/")
+				provider, model = strings.TrimSpace(provider), strings.TrimSpace(model)
+				if !ok || provider == "" || model == "" {
+					return fmt.Errorf("invalid combo target %q: expected provider/model", t)
 				}
-			}
-
-			if len(targets) == 0 {
-				return fmt.Errorf("invalid targets. Example format: --targets 'antigravity/claude-3-7-sonnet,tokenrouter/claude-3-7-sonnet'")
+				targets = append(targets, config.ComboTarget{ProviderID: provider, Model: model})
 			}
 
 			found := false

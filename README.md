@@ -288,45 +288,38 @@ GoRoute includes built-in presets and auto-configured base URLs for **330+ AI pr
 
 ## Combos & Failover
 
-Combos aggregate multiple accounts and models under a single virtual model name. If an upstream account encounters rate limits (HTTP 429), token exhaustion, or outages, GoRoute transparently fails over to the next healthy account in sub-milliseconds. Combos also support recursive nesting:
+Add these entries to the existing lists in `~/.goroute/config.yaml`. Replace the example URLs and models with those of two OpenAI-compatible services. Set `PRIMARY_KEY` and `BACKUP_KEY` in the gateway environment and restart GoRoute.
 
 ```yaml
-# ~/.goroute/config.yaml
+providers:
+  - id: primary
+    type: openai
+    base_url: https://primary.example/v1
+    api_key: "$PRIMARY_KEY"
+  - id: backup
+    type: openai
+    base_url: https://backup.example/v1
+    api_key: "$BACKUP_KEY"
 combos:
   - name: frontier
     strategy: failover
     targets:
-      - combo: claude-models       # Recursive composite combo
-      - combo: deepseek
-      - combo: gpt
-
-  - name: claude-models
-    strategy: failover
-    targets:
-      - provider_id: antigravity
-        model: claude-sonnet-4-6
-      - provider_id: antigravity
-        model: claude-opus-4-6
-      - provider_id: openai-compatible
-        model: claude-3-7-sonnet
-
-  - name: auto
-    strategy: failover
-    targets:
-      - provider_id: antigravity
-        model: gemini-3.8-flash-high
-      - provider_id: openai-compatible
-        model: deepseek-chat
-      - provider_id: groq
-        model: llama-3.3-70b-versatile
+      - provider_id: primary
+        model: org/model
+      - provider_id: backup
+        model: backup-model
 ```
 
-Target the virtual combo as a standard model name:
+Request `frontier` to try the primary first. If it is cooling down or returns a rate-limit error, GoRoute tries the backup with its own model name. If both fail, the request fails. Either service may receive the prompt.
+
 ```bash
-curl -s http://localhost:8128/v1/chat/completions \
-  -H "Authorization: Bearer goroute" \
-  -d '{"model": "frontier", "messages": [{"role": "user", "content": "Hello"}]}'
+curl -fsS http://localhost:8128/v1/chat/completions \
+  -H "Authorization: Bearer $GOROUTE_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"frontier","messages":[{"role":"user","content":"Hello"}]}'
 ```
+
+To verify the fallback order from a source checkout without contacting either service, run `go test ./pkg/router -run '^TestRouterFailoverCascade$' -count=1`. The test simulates a primary HTTP 429 and checks the backup response.
 
 ---
 
