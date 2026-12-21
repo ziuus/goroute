@@ -29,6 +29,7 @@ func newCompatServer(t *testing.T, configYAML string) (*Server, *httptest.Server
 		t.Fatalf("write config: %v", err)
 	}
 	srv := NewServer(router.NewRouter(), quota.NewLimiter(), false)
+	t.Cleanup(srv.Close)
 	srv.SetConfigPaths(cfgPath, filepath.Join(dir, "store.json"))
 	if err := srv.Reload(); err != nil {
 		t.Fatalf("reload: %v", err)

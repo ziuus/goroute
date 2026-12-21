@@ -40,6 +40,10 @@ func (s *Server) attachQuotaData() {
 		} else {
 			s.ledger = nil
 		}
+		if s.percentLedger != nil {
+			_ = s.percentLedger.Close()
+			s.percentLedger = nil
+		}
 		s.quotaDataDir = ledgerPath
 	}
 	if s.percentLedger == nil {
@@ -52,6 +56,18 @@ func (s *Server) attachQuotaData() {
 	}
 	for _, pool := range s.poolStore.ListAll() {
 		s.syncQuotaCombos(pool.ID)
+	}
+}
+
+// Close releases SQLite ledger handles owned by the server.
+func (s *Server) Close() {
+	if s.ledger != nil {
+		_ = s.ledger.Close()
+		s.ledger = nil
+	}
+	if s.percentLedger != nil {
+		_ = s.percentLedger.Close()
+		s.percentLedger = nil
 	}
 }
 

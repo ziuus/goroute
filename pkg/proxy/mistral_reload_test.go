@@ -31,6 +31,7 @@ func TestReloadRegistersMistralAndPreservesOpenAI(t *testing.T) {
 		cfgPath:   configPath,
 		storePath: filepath.Join(tmpDir, "vault.json"),
 	}
+	t.Cleanup(srv.Close)
 	if err := srv.Reload(); err != nil {
 		t.Fatalf("Reload() error = %v", err)
 	}

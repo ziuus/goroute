@@ -26,6 +26,7 @@ func newReloadedServer(t *testing.T, configYAML string) *httptest.Server {
 		t.Fatalf("write config: %v", err)
 	}
 	srv := NewServer(router.NewRouter(), quota.NewLimiter(), false)
+	t.Cleanup(srv.Close)
 	srv.SetConfigPaths(cfgPath, filepath.Join(dir, "store.json"))
 	if err := srv.Reload(); err != nil {
 		t.Fatalf("reload: %v", err)
