@@ -75,6 +75,7 @@ type Server struct {
 	keyMgr           *keys.Manager
 	mcpServer        *mcp.Server
 	enableDashboard  bool
+	dashboardLocked  bool
 	dashboardActive  atomic.Bool
 	mux              *chi.Mux
 	cfgPath          string
@@ -97,6 +98,12 @@ func (s *Server) SetConfigPaths(cfgPath, storePath string) {
 	s.cfgPath = cfgPath
 	s.storePath = storePath
 	s.keyMgr = keys.NewManager(cfgPath)
+}
+
+func (s *Server) SetDashboardOverride(active bool) {
+	s.dashboardLocked = true
+	s.enableDashboard = active
+	s.dashboardActive.Store(active)
 }
 
 func NewServer(r *router.Router, limiter *quota.Limiter, enableDashboard bool) *Server {
@@ -4343,10 +4350,12 @@ func (s *Server) Reload() error {
 		return fmt.Errorf("failed to reload config from %s: %w", s.cfgPath, err)
 	}
 
-	if cfg.Server.DisableDashboard {
-		s.dashboardActive.Store(false)
-	} else if s.enableDashboard {
-		s.dashboardActive.Store(true)
+	if !s.dashboardLocked {
+		if cfg.Server.DisableDashboard {
+			s.dashboardActive.Store(false)
+		} else if s.enableDashboard {
+			s.dashboardActive.Store(true)
+		}
 	}
 
 	st, _ := store.NewStore(s.storePath, "goroute-default-key")

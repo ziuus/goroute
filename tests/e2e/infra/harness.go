@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"syscall"
@@ -44,8 +45,12 @@ func EnsureBinary() (string, error) {
 			return
 		}
 
-		// 3. Compile GoRoute binary into temp file
-		tmpFile, err := os.CreateTemp("", "goroute-e2e-bin-*")
+		// 3. Compile GoRoute binary into temp file (.exe suffix required on Windows)
+		pattern := "goroute-e2e-bin-*"
+		if runtime.GOOS == "windows" {
+			pattern = "goroute-e2e-bin-*.exe"
+		}
+		tmpFile, err := os.CreateTemp("", pattern)
 		if err != nil {
 			buildBinaryErr = fmt.Errorf("failed to create temp binary file: %w", err)
 			return

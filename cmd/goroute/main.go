@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var Version = "0.7.0"
+var Version = "0.7.1"
 
 func NewRootCmd(version string) *cobra.Command {
 	rootCmd := &cobra.Command{

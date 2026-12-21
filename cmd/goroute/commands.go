@@ -315,16 +315,20 @@ func NewServeCmd() *cobra.Command {
 
 			// Web dashboard is ON by default so the gateway is usable on first run.
 			// Disable it with --no-dashboard, GOROUTE_NO_DASHBOARD=1, or disable_dashboard: true.
+			// An explicit --dashboard / --web flag overrides config disable_dashboard.
 			dashboardActive := true
-			if enableDashboard {
+			if noDashboard {
+				dashboardActive = false
+			} else if enableDashboard {
 				dashboardActive = true
+			} else if os.Getenv("GOROUTE_NO_DASHBOARD") == "1" || os.Getenv("GOROUTE_NO_DASHBOARD") == "true" {
+				dashboardActive = false
+			} else if cfg.Server.DisableDashboard {
+				dashboardActive = false
 			} else if os.Getenv("GOROUTE_ENABLE_DASHBOARD") == "1" || os.Getenv("GOROUTE_ENABLE_DASHBOARD") == "true" {
 				dashboardActive = true
-			} else if cfg.Server.EnableDashboard && !cfg.Server.DisableDashboard {
+			} else if cfg.Server.EnableDashboard {
 				dashboardActive = true
-			}
-			if noDashboard || cfg.Server.DisableDashboard || os.Getenv("GOROUTE_NO_DASHBOARD") == "1" || os.Getenv("GOROUTE_NO_DASHBOARD") == "true" {
-				dashboardActive = false
 			}
 
 			if !dashboardActive {
@@ -337,6 +341,9 @@ func NewServeCmd() *cobra.Command {
 			fmt.Printf("   Memory footprint:          < 15 MB RAM\n")
 
 			srv := proxy.NewServer(r, limiter, dashboardActive)
+			if noDashboard || enableDashboard {
+				srv.SetDashboardOverride(dashboardActive)
+			}
 			srv.SetConfigPaths(cfgPath, defaultStore)
 			if err := srv.Reload(); err != nil {
 				fmt.Printf("⚠️ Initial configuration load warning: %v\n", err)

@@ -1335,7 +1335,7 @@ wire_api = "responses"`;
               {!sidebarCollapsed && (
                 <div className="flex flex-col leading-tight">
                   <span className="font-bold tracking-tight text-slate-900 dark:text-white uppercase text-xs">GoRoute</span>
-                  <span className="font-mono text-[10px] text-slate-400">v0.6.1</span>
+                  <span className="font-mono text-[10px] text-slate-400">v0.7.1</span>
                 </div>
               )}
             </div>
@@ -1368,6 +1368,10 @@ wire_api = "responses"`;
           {/* Navigation Groups */}
           <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4 custom-scrollbar">
             {/* GET STARTED */}
+            {(matchesSidebar('Home', 'dashboard overview start') ||
+              matchesSidebar('Providers', 'upstream pools keys accounts api oauth') ||
+              matchesSidebar('Fallbacks', 'combos routing cascades groups') ||
+              matchesSidebar('Playground', 'test chat prompt try')) && (
             <div>
               {!sidebarCollapsed && (
                 <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -1450,8 +1454,12 @@ wire_api = "responses"`;
                 )}
               </div>
             </div>
+            )}
 
             {/* APPS & ACTIVITY */}
+            {(matchesSidebar('Connect Apps', 'cli agents fleet claude cursor codex cline') ||
+              matchesSidebar('Usage', 'quota health limits budget') ||
+              matchesSidebar('Logs', 'traffic inspector requests history')) && (
             <div>
               {!sidebarCollapsed && (
                 <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -1521,8 +1529,11 @@ wire_api = "responses"`;
                 )}
               </div>
             </div>
+            )}
 
             {/* MORE */}
+            {(matchesSidebar('Models', 'catalog intelligence list') ||
+              matchesSidebar('Settings', 'system sync vault backup aliases')) && (
             <div>
               {!sidebarCollapsed && (
                 <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -1569,6 +1580,7 @@ wire_api = "responses"`;
                 )}
               </div>
             </div>
+            )}
           </div>
 
           {/* Footer */}
@@ -1631,18 +1643,22 @@ wire_api = "responses"`;
               <button
                 type="button"
                 onClick={() => { setSelectedProviderStudio(null); setActiveTab('overview'); }}
-                className="hover:text-slate-900 dark:hover:text-white transition"
+                className={`hover:text-slate-900 dark:hover:text-white transition ${activeTab === 'overview' && !selectedProviderStudio ? 'font-semibold text-slate-900 dark:text-white' : ''}`}
               >
                 Home
               </button>
-              <span>›</span>
-              <button
-                type="button"
-                onClick={() => { setSelectedProviderStudio(null); }}
-                className="hover:text-slate-900 dark:hover:text-white transition font-semibold text-slate-900 dark:text-white"
-              >
-                {tabLabels[activeTab]}
-              </button>
+              {activeTab !== 'overview' && (
+                <>
+                  <span>›</span>
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedProviderStudio(null); }}
+                    className="hover:text-slate-900 dark:hover:text-white transition font-semibold text-slate-900 dark:text-white"
+                  >
+                    {tabLabels[activeTab]}
+                  </button>
+                </>
+              )}
               {selectedProviderStudio && (
                 <>
                   <span>›</span>
