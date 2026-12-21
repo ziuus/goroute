@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -190,8 +189,8 @@ func TestStdioReapsChild(t *testing.T) {
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		err := syscall.Kill(pid, 0)
-		if errors.Is(err, syscall.ESRCH) {
+		alive, err := childProcessAlive(pid)
+		if !alive {
 			return
 		}
 		if time.Now().After(deadline) {
