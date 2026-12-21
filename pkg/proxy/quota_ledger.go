@@ -13,7 +13,7 @@ import (
 // attachQuotaData wires the quota data stores to the server's config
 // directory: pools/groups/schedules are reloaded from their snapshot and the
 // quota_consumption ledger is opened there, so both survive a restart. Managed
-// qtSd combos are re-synced from the loaded pools, the way OmniRoute's
+// qtSd combos are re-synced from the loaded pools, the way upstream's
 // quotaCombos sync keeps them in step with the pool rows.
 func (s *Server) attachQuotaData() {
 	dir := filepath.Dir(s.storePath)
@@ -85,7 +85,7 @@ func quotaUnitCost(entry RequestLog, unit string) float64 {
 	return 0
 }
 
-// recordQuotaConsumption is the GoRoute port of OmniRoute's spendRecorder path
+// recordQuotaConsumption is the GoRoute port of upstream's spendRecorder path
 // (src/lib/quota/spendRecorder.ts, src/lib/quota/enforce.ts recordConsumption):
 // after a successful proxied request it adds the request's tokens, USD and one
 // request to every pool that allocates the calling key and whose provider

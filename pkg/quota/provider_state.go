@@ -11,12 +11,12 @@ import (
 )
 
 // ProviderStateStore is GoRoute's persistent provider-state store. It holds the
-// per-connection account usage snapshot that OmniRoute keeps in the saturation
+// per-connection account usage snapshot that upstream keeps in the saturation
 // cache (src/lib/quota/saturationSignals.ts:60-70, 30s TTL) and the synced
-// model list OmniRoute persists per connection in
+// model list upstream persists per connection in
 // key_value/syncedAvailableModels with a 30-day freshness rule
 // (src/lib/db/models.ts:461-478, src/lib/db/models/syncedCatalogFreshness.ts).
-// OmniRoute's cache is in-memory; GoRoute keeps the snapshot on disk so a
+// upstream's cache is in-memory; GoRoute keeps the snapshot on disk so a
 // freshly restarted server reports the same provider percentages until the TTL
 // expires, and reuses the model list across restarts.
 type ProviderStateStore struct {
@@ -45,7 +45,7 @@ type ProviderSnapshot struct {
 	ModelsFetchedAt time.Time                 `json:"modelsFetchedAt,omitempty"`
 }
 
-// SaturationTTL is the saturation cache TTL: OmniRoute's CACHE_TTL_MS is 30
+// SaturationTTL is the saturation cache TTL: upstream's CACHE_TTL_MS is 30
 // seconds (src/lib/quota/saturationSignals.ts:60-62). GOROUTE_SATURATION_TTL_MS
 // overrides it for tests and operations.
 func SaturationTTL() time.Duration {
@@ -57,11 +57,11 @@ func SaturationTTL() time.Duration {
 	return 30 * time.Second
 }
 
-// SyncedCatalogStaleAfter is OmniRoute's DEFAULT_SYNCED_CATALOG_STALE_AFTER_MS
+// SyncedCatalogStaleAfter is upstream's DEFAULT_SYNCED_CATALOG_STALE_AFTER_MS
 // (30 days, src/lib/db/models/syncedCatalogFreshness.ts:1-10), overridable with
-// the same OMNIROUTE_SYNCED_CATALOG_STALE_AFTER_MS env var.
+// the same GOROUTE_SYNCED_CATALOG_STALE_AFTER_MS env var.
 func SyncedCatalogStaleAfter() time.Duration {
-	if raw := os.Getenv("OMNIROUTE_SYNCED_CATALOG_STALE_AFTER_MS"); raw != "" {
+	if raw := os.Getenv("GOROUTE_SYNCED_CATALOG_STALE_AFTER_MS"); raw != "" {
 		if ms, err := strconv.ParseInt(raw, 10, 64); err == nil && ms > 0 {
 			return time.Duration(ms) * time.Millisecond
 		}
@@ -184,7 +184,7 @@ func (s *ProviderStateStore) UsageFresh(snapshot ProviderSnapshot, now time.Time
 	return now.Sub(snapshot.FetchedAt) <= SaturationTTL()
 }
 
-// ModelsFresh reports whether the synced model list is inside OmniRoute's
+// ModelsFresh reports whether the synced model list is inside upstream's
 // 30-day freshness window.
 func (s *ProviderStateStore) ModelsFresh(snapshot ProviderSnapshot, now time.Time) bool {
 	if snapshot.ModelsFetchedAt.IsZero() {

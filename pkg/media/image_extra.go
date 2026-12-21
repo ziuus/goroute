@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// imageSegmind mirrors OmniRoute's Segmind provider: POST {base}/{model} with
+// imageSegmind mirrors upstream's Segmind provider: POST {base}/{model} with
 // an x-api-key and a JSON body, answered with raw image bytes.
 func imageSegmind(ctx context.Context, spec ImageSpec, cred string, req ImageRequest, base string) (*ImageResult, error) {
 	endpoint := base + "/" + strings.TrimPrefix(req.Model, "/")
@@ -44,7 +44,7 @@ func imageSegmind(ctx context.Context, spec ImageSpec, cred string, req ImageReq
 	return &ImageResult{Created: time.Now().Unix(), Data: []ImageData{item}}, nil
 }
 
-// imageNanoBanana mirrors OmniRoute's asynchronous NanoBanana provider: submit
+// imageNanoBanana mirrors upstream's asynchronous NanoBanana provider: submit
 // a task (flash or pro endpoint), then poll record-info until successFlag is 1.
 func imageNanoBanana(ctx context.Context, spec ImageSpec, cred string, req ImageRequest, base string) (*ImageResult, error) {
 	pro := req.Model == "nanobanana-pro"

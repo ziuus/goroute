@@ -1,5 +1,5 @@
 // Package gitlab implements GitLab's Code Suggestions wire protocol, which is a
-// single-prompt completion API rather than an OpenAI chat surface. OmniRoute
+// single-prompt completion API rather than an OpenAI chat surface. upstream
 // flattens the OpenAI message array into GitLab's small_file generation body and
 // posts it to <root>/api/v4/code_suggestions/completions; this adapter mirrors
 // that contract and converts the response back to OpenAI's chat shape.
@@ -227,7 +227,7 @@ func (p *Provider) Embeddings(ctx context.Context, req *providers.EmbeddingReque
 	return nil, fmt.Errorf("gitlab Code Suggestions does not serve embeddings")
 }
 
-// buildPrompt flattens OpenAI messages the way OmniRoute's GitLab executor does:
+// buildPrompt flattens OpenAI messages the way upstream's GitLab executor does:
 // system instructions plus the latest user turn for simple conversations, and a
 // bounded labelled transcript when a tool exchange is present.
 func buildPrompt(messages []providers.ChatMessage) string {

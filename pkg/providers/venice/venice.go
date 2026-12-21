@@ -1,6 +1,6 @@
 // Package venice implements Venice.ai's browser-session chat API.
 //
-// OmniRoute reaches Venice through its web app: the durable credential is the
+// upstream reaches Venice through its web app: the durable credential is the
 // Clerk __client cookie, which is exchanged for a short-lived session JWT
 // (GET /v1/client, then POST /v1/client/sessions/{id}/tokens on
 // clerk.venice.ai). The JWT authenticates POST

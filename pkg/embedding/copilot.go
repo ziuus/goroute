@@ -17,7 +17,7 @@ import (
 
 // GitHub Copilot embeddings authenticate with the short-lived `copilotToken`
 // minted from the connection's GitHub OAuth token — never the OAuth token
-// itself. The exchange mirrors OmniRoute's copilotToken module and the chat
+// itself. The exchange mirrors upstream's copilotToken module and the chat
 // executor's GitHub identity headers.
 //
 // Minted tokens are valid for roughly half an hour, so they are cached per
@@ -197,7 +197,7 @@ func resetCopilotTokens() {
 	copilotTokens.mu.Unlock()
 }
 
-// copilotIdentityHeaders are the GitHub Copilot CLI inference headers OmniRoute
+// copilotIdentityHeaders are the GitHub Copilot CLI inference headers upstream
 // sends; Copilot rejects or degrades requests from an unknown client shape.
 func copilotIdentityHeaders() map[string]string {
 	return map[string]string{

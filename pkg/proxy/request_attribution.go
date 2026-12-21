@@ -25,7 +25,7 @@ func (s *Server) requestKey(r *http.Request) *config.VirtualKey {
 }
 
 // requestClient derives the agent client name from the user agent exactly like
-// OmniRoute's agentContext.resolveClient.
+// upstream's agentContext.resolveClient.
 func requestClient(r *http.Request) string {
 	ua := strings.ToLower(strings.TrimSpace(r.Header.Get("User-Agent")))
 	if ua == "" {
@@ -46,11 +46,11 @@ func requestClient(r *http.Request) string {
 	return ""
 }
 
-// requestClientSessionID reads the client session the way OmniRoute's
+// requestClientSessionID reads the client session the way upstream's
 // resolveClientSessionId does: its own header first, then the shared session
 // headers agent clients already send.
 func requestClientSessionID(r *http.Request) string {
-	if value := strings.TrimSpace(r.Header.Get("x-omniroute-session-id")); value != "" {
+	if value := strings.TrimSpace(r.Header.Get("x-goroute-session-id")); value != "" {
 		return truncateRunes(value, 128)
 	}
 	for _, header := range []string{
@@ -86,13 +86,13 @@ func (s *Server) recordRequest(r *http.Request, entry RequestLog) {
 			entry.ClientSessionID = requestClientSessionID(r)
 		}
 		if entry.ProjectName == "" {
-			entry.ProjectName = strings.TrimSpace(r.Header.Get("x-omniroute-project"))
+			entry.ProjectName = strings.TrimSpace(r.Header.Get("x-goroute-project"))
 			if entry.ProjectName != "" {
 				entry.ProjectSource = "header"
 			}
 		}
 		if entry.ProjectRepo == "" {
-			entry.ProjectRepo = strings.TrimSpace(r.Header.Get("x-omniroute-project-repo"))
+			entry.ProjectRepo = strings.TrimSpace(r.Header.Get("x-goroute-project-repo"))
 		}
 	}
 	RecordRequest(entry)

@@ -16,7 +16,7 @@ import (
 
 // ─── quota provider plans and dry-run preview ────────────────────────────────
 //
-// OmniRoute serves the provider-plan surface at /api/quota/plans and the
+// upstream serves the provider-plan surface at /api/quota/plans and the
 // per-connection plan at /api/quota/plans/{connectionId}
 // (src/app/api/quota/plans/route.ts, plans/[connectionId]/route.ts), backed by
 // the provider_plans table (src/lib/db/providerPlans.ts) and the catalog

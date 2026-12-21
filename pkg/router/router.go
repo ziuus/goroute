@@ -199,7 +199,7 @@ func (r *Router) ResolveTarget(model string) (Target, bool) {
 	if strings.HasPrefix(model, "agy/") {
 		model = "antigravity/" + strings.TrimPrefix(model, "agy/")
 	}
-	// Claude Code discovery mirror alias (OmniRoute parity: ccDiscoveryAliasResolve.ts)
+	// Claude Code discovery mirror alias (compat parity: ccDiscoveryAliasResolve.ts)
 	// Claude Code CLI prefixes models with "claude/". Strip if "claude" is not an active provider.
 	if strings.HasPrefix(model, "claude/") {
 		if _, hasClaude := r.providers["claude"]; !hasClaude {
@@ -245,7 +245,7 @@ func (r *Router) ResolveTarget(model string) (Target, bool) {
 		return Target{ProviderID: res.ProviderID, Model: res.TargetModel}, true
 	}
 
-	// 4. Default model alias seed fallback (OmniRoute parity)
+	// 4. Default model alias seed fallback (upstream parity)
 	defaultAliases := map[string]Target{
 		"gemini-3.1-pro":                {ProviderID: "antigravity", Model: "gemini-pro-agent"},
 		"gemini-3.1-flash-lite-preview": {ProviderID: "antigravity", Model: "gemini-3.1-flash-lite"},
@@ -412,7 +412,7 @@ func (r *Router) ListModels(ctx context.Context) ([]providers.ModelInfo, error) 
 		}
 	}
 
-	// 4. Claude Code discovery mirroring (OmniRoute parity: ccDiscoveryAlias)
+	// 4. Claude Code discovery mirroring (compat parity: ccDiscoveryAlias)
 	// Claude Code CLI only surfaces models with "claude" or "anthropic" prefix.
 	// By default, mirror ONLY user-configured combos (e.g. claude/frontier, claude/deepseek, claude/gpt)
 	// so the Claude Code model picker is clean and focused instead of listing hundreds of upstream models.
@@ -512,7 +512,7 @@ func (r *Router) orderTargets(combo *Combo) []Target {
 // ExecuteAuto is the "auto" pseudo-provider: it picks the first healthy
 // registered provider (in stable id order) and asks it for its first catalog
 // model, so a client can send model:"auto" without naming an upstream. This is
-// the semantics OmniRoute's zero-config router exposes.
+// the semantics upstream's zero-config router exposes.
 func (r *Router) ExecuteAuto(ctx context.Context, req *providers.ChatRequest) (io.ReadCloser, bool, int, error) {
 	r.mu.RLock()
 	ids := make([]string, 0, len(r.providers))
@@ -577,7 +577,7 @@ func (r *Router) Execute(ctx context.Context, req *providers.ChatRequest) (io.Re
 	if strings.HasPrefix(model, "agy/") {
 		model = "antigravity/" + strings.TrimPrefix(model, "agy/")
 	}
-	// Claude Code discovery mirror alias (OmniRoute parity: ccDiscoveryAliasResolve.ts)
+	// Claude Code discovery mirror alias (compat parity: ccDiscoveryAliasResolve.ts)
 	// Claude Code CLI prefixes models with "claude/". Strip if "claude" is not an active provider.
 	if strings.HasPrefix(model, "claude/") {
 		if _, hasClaude := r.providers["claude"]; !hasClaude {
@@ -761,14 +761,14 @@ func (r *Router) executeComboRecursive(ctx context.Context, combo *Combo, req *p
 			continue
 		}
 
-		// Circuit Breaker Fast-Fail (OmniRoute parity: adaptiveCircuit.ts)
+		// Circuit Breaker Fast-Fail (compat parity: adaptiveCircuit.ts)
 		cb := resilience.GlobalCircuits.Get(target.ProviderID)
 		if !cb.AllowRequest() {
 			log.Printf("[GoRoute] Circuit Breaker OPEN for %s, skipping to next target", target.ProviderID)
 			continue
 		}
 
-		// Pre-emptive Quota Fallback (OmniRoute Parity)
+		// Pre-emptive Quota Fallback (upstream Parity)
 		// Skip targets automatically if remaining quota drops below 5% to avoid upstream 429
 		targetMetrics := r.GetTargetMetrics(target.ProviderID, target.Model)
 		if targetMetrics.QuotaPercent > 0.0 && targetMetrics.QuotaPercent < 5.0 {

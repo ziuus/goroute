@@ -1,6 +1,6 @@
 // Package audio implements the audio provider family (TTS / STT). Endpoints
 // and auth headers come from the provider catalog, which is generated from
-// OmniRoute's audio registry, so one implementation serves every
+// upstream's audio registry, so one implementation serves every
 // OpenAI-compatible audio upstream.
 package audio
 

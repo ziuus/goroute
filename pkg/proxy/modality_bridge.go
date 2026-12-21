@@ -22,12 +22,12 @@ import (
 
 // ─── modality-bridge video drill-down producer ───────────────────────────────
 //
-// OmniRoute exposes exactly one HTTP producer of drill-down records:
+// upstream exposes exactly one HTTP producer of drill-down records:
 // POST /api/modality-bridge/video/drilldown
 // (src/app/api/modality-bridge/video/drilldown/route.ts). It is authenticated as
-// an internal loopback broker request — `x-omniroute-peer-locality: loopback`
-// plus the process-local `x-omniroute-video-bridge-broker` token, and the
-// principal from `x-omniroute-video-bridge-principal`
+// an internal loopback broker request — `x-goroute-peer-locality: loopback`
+// plus the process-local `x-goroute-video-bridge-broker` token, and the
+// principal from `x-goroute-video-bridge-principal`
 // (src/lib/guardrails/videoBridgeBrokerAuth.ts:56-88). The route stores the
 // frames in its own module-scoped VideoDrilldownCache (route.ts:142) keyed by
 // (principal, sessionId, videoRef), and the same route serves reads and
@@ -38,13 +38,13 @@ import (
 // pipeline (`videoBridge.ts:248` → `videoBridgeDrilldownAdapter.ts:43-44`
 // `lifecycle.produce(...)`). That path has no HTTP entry point and its cache is
 // a different instance from the broker route's, so a record stored here is not
-// addressable as a consumer handle — the same separation OmniRoute has. See
-// docs/omniroute-parity-notes.md for the source citations.
+// addressable as a consumer handle — the same separation upstream has. See
+// docs/provider-parity-notes.md for the source citations.
 
 const (
-	videoBridgeBrokerHeader    = "x-omniroute-video-bridge-broker"
-	videoBridgeLocalityHeader  = "x-omniroute-peer-locality"
-	videoBridgePrincipalHeader = "x-omniroute-video-bridge-principal"
+	videoBridgeBrokerHeader    = "x-goroute-video-bridge-broker"
+	videoBridgeLocalityHeader  = "x-goroute-peer-locality"
+	videoBridgePrincipalHeader = "x-goroute-video-bridge-principal"
 	videoBridgeDrilldownPath   = "/api/modality-bridge/video/drilldown"
 
 	videoDrilldownMaxFrameBytes = 4 * 1024 * 1024
@@ -91,7 +91,7 @@ func newVideoBridgeBrokerToken() string {
 }
 
 // VideoBridgeBrokerToken is the process-local token the drill-down producer
-// requires, mirroring OmniRoute's per-process broker token
+// requires, mirroring upstream's per-process broker token
 // (videoBridgeBrokerAuth.ts:19-28).
 func (s *Server) VideoBridgeBrokerToken() string { return s.videoBridgeToken }
 
@@ -172,7 +172,7 @@ func canonicalFrameCount(value string) (int, bool) {
 	return parsed, true
 }
 
-// resolveVideoBridgePrincipal is OmniRoute's resolveVideoBridgeDrilldownPrincipal:
+// resolveVideoBridgePrincipal is upstream's resolveVideoBridgeDrilldownPrincipal:
 // a loopback peer with the broker token, plus an optional printable principal id.
 func (s *Server) resolveVideoBridgePrincipal(r *http.Request) (string, bool) {
 	if !strings.EqualFold(strings.TrimSpace(r.Header.Get(videoBridgeLocalityHeader)), "loopback") {

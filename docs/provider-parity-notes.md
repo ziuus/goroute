@@ -269,9 +269,9 @@ OmniRoute has two separate drill-down caches:
 1. **Producer (HTTP).** `POST|GET|DELETE /api/modality-bridge/video/drilldown`
    (`src/app/api/modality-bridge/video/drilldown/route.ts`) is the only HTTP
    entry point that writes drill-down records. It is authenticated as an
-   internal loopback broker request: `x-omniroute-peer-locality: loopback`
-   plus the process token `x-omniroute-video-bridge-broker`, with the principal
-   in `x-omniroute-video-bridge-principal`
+   internal loopback broker request: `x-goroute-peer-locality: loopback`
+   plus the process token `x-goroute-video-bridge-broker`, with the principal
+   in `x-goroute-video-bridge-principal`
    (`src/lib/guardrails/videoBridgeBrokerAuth.ts:56-88`). It stores frames in a
    module-scoped cache created at `route.ts:142`, keyed by
    (principal, sessionId, videoRef), and serves reads (with `start`/`end`/

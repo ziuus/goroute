@@ -19,7 +19,7 @@ type CallLogFilter struct {
 	Offset        int    `json:"offset,omitempty"`
 }
 
-// QueryFilteredLogs executes a SQL query on call_logs matching the exact OmniRoute filter semantics.
+// QueryFilteredLogs executes a SQL query on call_logs matching the exact upstream filter semantics.
 func (s *DBStore) QueryFilteredLogs(f CallLogFilter) ([]CallLog, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

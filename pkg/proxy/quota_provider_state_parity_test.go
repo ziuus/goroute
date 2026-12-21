@@ -15,7 +15,7 @@ import (
 )
 
 // providerStub is a provider account/models endpoint. usageOK=false makes the
-// usage endpoint fail, so the first read has no snapshot (OmniRoute's fail-open
+// usage endpoint fail, so the first read has no snapshot (upstream's fail-open
 // 0 / unavailable) and the second read returns the account percentages.
 type providerStub struct {
 	mu       sync.Mutex
@@ -165,7 +165,7 @@ func TestProviderStatePercentWindowsUsageAndPreview(t *testing.T) {
 	base := ts.URL + "/api/quota"
 	poolID := createClaudePool(t, base)
 
-	// No account reading yet: the usage endpoint fails and OmniRoute's
+	// No account reading yet: the usage endpoint fails and upstream's
 	// saturation signal fails open to 0, so the percent windows are unavailable.
 	view := readSelfPercentView(t, ts.URL)
 	if _, _, accountStatus, _ := accountWindow(view, 1, "5h"); accountStatus != "unavailable" {

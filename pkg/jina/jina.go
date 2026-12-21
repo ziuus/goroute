@@ -1,4 +1,4 @@
-// Package jina implements OmniRoute's Jina Foundation passthrough for
+// Package jina implements upstream's Jina Foundation passthrough for
 // POST /v1/classify and POST /v1/segment.
 //
 // Both endpoints reuse the jina-ai connection's credential (or
@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	// ProviderID is OmniRoute's Jina Foundation provider id.
+	// ProviderID is upstream's Jina Foundation provider id.
 	ProviderID = "jina-ai"
 
-	// EnvAPIKey is the fallback credential OmniRoute reads when no dashboard
+	// EnvAPIKey is the fallback credential upstream reads when no dashboard
 	// connection exists.
 	EnvAPIKey = "JINA_AI_API_KEY"
 
@@ -29,7 +29,7 @@ const (
 	MaxResponseBytes = 4 << 20
 )
 
-// FoundationBaseURL and SegmentURL are the fixed hosts OmniRoute posts to; a
+// FoundationBaseURL and SegmentURL are the fixed hosts upstream posts to; a
 // connection's base URL never redirects them. Tests reassign them to a stub.
 var (
 	FoundationBaseURL = "https://api.jina.ai"
@@ -56,7 +56,7 @@ var httpClient = &http.Client{Timeout: 120 * time.Second}
 
 // Post forwards one JSON body to Jina with the connection's bearer token and
 // returns Jina's JSON answer. A non-JSON success body becomes {"error": ...},
-// exactly as OmniRoute's proxy does.
+// exactly as upstream's proxy does.
 func Post(ctx context.Context, url, credential string, body []byte) (json.RawMessage, error) {
 	if strings.TrimSpace(credential) == "" {
 		return nil, &RequestError{

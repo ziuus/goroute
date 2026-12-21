@@ -16,7 +16,7 @@ import (
 	"github.com/ziuus/goroute/pkg/media"
 )
 
-// Media store parity with OmniRoute's src/lib/media/mediaStore.ts and
+// Media store parity with upstream's src/lib/media/mediaStore.ts and
 // src/app/api/v1/media/[id]/route.ts:
 //
 //   - ids are `<ownerTag>__<32 hex>.<ext>` with a 16-hex owner digest (or
@@ -25,7 +25,7 @@ import (
 //   - a caller may read only media whose owner digest matches its own id;
 //     mismatches answer 404 so the route never confirms an unowned id;
 //   - generated video results are downloaded and stored by the video
-//     generation route (OmniRoute's media sink in the open-sse video handlers),
+//     generation route (upstream's media sink in the open-sse video handlers),
 //     which makes create-then-read round trips possible.
 var compatMediaIDPattern = regexp.MustCompile(`^([a-f0-9]{16}|none)__[a-f0-9]{32}\.[a-z0-9]{2,5}$`)
 

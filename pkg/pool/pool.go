@@ -161,7 +161,7 @@ func (p *AccountPool) SelectBestAccount(candidates []string) string {
 		}
 	}
 
-	// Mode: "priority" or "failover" (OmniRoute parity: honors exact sequence order #1 -> #2 -> ...)
+	// Mode: "priority" or "failover" (compat parity: honors exact sequence order #1 -> #2 -> ...)
 	if p.mode == "priority" || p.mode == "failover" {
 		for _, cid := range candidates {
 			acc := p.accounts[cid]

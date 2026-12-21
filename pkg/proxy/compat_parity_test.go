@@ -126,7 +126,7 @@ func TestSelfStatusPerKeyAttributionAndCost(t *testing.T) {
 	}
 }
 
-// /v1/me/usage returns OmniRoute's selfUsageResponseSchema with per-key rows.
+// /v1/me/usage returns upstream's selfUsageResponseSchema with per-key rows.
 func TestSelfUsageShapeAndFilters(t *testing.T) {
 	resetRequestLogs()
 	_, ts := newCompatServer(t, compatTwoKeysYAML)
@@ -469,7 +469,7 @@ func TestMediaCreateThenReadOwnership(t *testing.T) {
 	}
 }
 
-// Cloud agent adapters send OmniRoute's exact create bodies and map upstream
+// Cloud agent adapters send upstream's exact create bodies and map upstream
 // statuses, activities, results and failures.
 func TestCloudAgentAdapterParity(t *testing.T) {
 	resetRequestLogs()
@@ -663,7 +663,7 @@ func TestCloudAgentAdapterParity(t *testing.T) {
 		t.Errorf("invalid action = %d %s", status, body)
 	}
 
-	// The collection DELETE removes a task by ?id= like OmniRoute's route.
+	// The collection DELETE removes a task by ?id= like upstream's route.
 	status, body = compatDo(t, http.MethodDelete, ts.URL+"/v1/agents/tasks", nil,
 		map[string]string{"Authorization": "Bearer sk-goroute-test-key"})
 	if status != http.StatusBadRequest || !strings.Contains(body, "Task ID required") {

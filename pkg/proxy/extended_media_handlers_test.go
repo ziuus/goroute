@@ -16,8 +16,8 @@ import (
 // at a stub upstream so the full route dispatch is exercised offline.
 func overrideFamilyEndpoint(t *testing.T, id, family, endpoint string) {
 	t.Helper()
-	for i := range catalog.OmniRouteRegistry {
-		entry := &catalog.OmniRouteRegistry[i]
+	for i := range catalog.ProviderRegistry {
+		entry := &catalog.ProviderRegistry[i]
 		if entry.ID != id {
 			continue
 		}
@@ -26,19 +26,19 @@ func overrideFamilyEndpoint(t *testing.T, id, family, endpoint string) {
 		case "music":
 			original := entry.MusicBaseURL
 			entry.MusicBaseURL = endpoint
-			t.Cleanup(func() { catalog.OmniRouteRegistry[index].MusicBaseURL = original })
+			t.Cleanup(func() { catalog.ProviderRegistry[index].MusicBaseURL = original })
 		case "ocr":
 			original := entry.OCRBaseURL
 			entry.OCRBaseURL = endpoint
-			t.Cleanup(func() { catalog.OmniRouteRegistry[index].OCRBaseURL = original })
+			t.Cleanup(func() { catalog.ProviderRegistry[index].OCRBaseURL = original })
 		case "upscale":
 			original := entry.UpscaleBaseURL
 			entry.UpscaleBaseURL = endpoint
-			t.Cleanup(func() { catalog.OmniRouteRegistry[index].UpscaleBaseURL = original })
+			t.Cleanup(func() { catalog.ProviderRegistry[index].UpscaleBaseURL = original })
 		case "audio":
 			original := entry.AudioBaseURL
 			entry.AudioBaseURL = endpoint
-			t.Cleanup(func() { catalog.OmniRouteRegistry[index].AudioBaseURL = original })
+			t.Cleanup(func() { catalog.ProviderRegistry[index].AudioBaseURL = original })
 		default:
 			t.Fatalf("unknown family %q", family)
 		}

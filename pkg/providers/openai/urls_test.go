@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestChatEndpointMirrorsOmniRouteNormalizers(t *testing.T) {
+func TestChatEndpointMirrorsGatewayNormalizers(t *testing.T) {
 	tests := []struct {
 		name  string
 		kind  string

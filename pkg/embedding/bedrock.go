@@ -16,7 +16,7 @@ import (
 // Signature Version 4 (or, when the connection carries a Bedrock API key,
 // authenticated with a bearer token the registry already declares).
 //
-// The shapes below mirror OmniRoute's bedrockEmbeddings module, which captured
+// The shapes below mirror upstream's bedrockEmbeddings module, which captured
 // them from live bedrock-runtime invokes:
 //
 //	amazon.titan-embed-text-*    req {inputText}                 resp {embedding, inputTextTokenCount}

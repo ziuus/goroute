@@ -1,4 +1,4 @@
-// Package media implements OmniRoute's image and video generation wire
+// Package media implements upstream's image and video generation wire
 // protocols. Registry metadata (endpoint, auth header, format) comes from the
 // provider catalog; each format has one generic executor so providers sharing a
 // protocol do not need per-provider code.
@@ -161,7 +161,7 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// Poll cadence, matching OmniRoute's clamps; variables so tests can shorten them.
+// Poll cadence, matching upstream's clamps; variables so tests can shorten them.
 var (
 	pollInterval = 2500 * time.Millisecond
 	pollTimeout  = 300 * time.Second

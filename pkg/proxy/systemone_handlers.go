@@ -72,7 +72,7 @@ func (s *Server) handleSystemOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Default-off backends are refused before any credential lookup, exactly as
-	// OmniRoute's decisions route does.
+	// upstream's decisions route does.
 	if !systemone.BackendEnabled(target.Backend) {
 		label := "Cloudflare Workers AI"
 		if target.Backend == systemone.BackendOllamaLocal {
@@ -208,7 +208,7 @@ func (s *Server) resolveSystemOneTarget(cfg *config.Config, model string) (syste
 	return target, err
 }
 
-// handleSystemOneModels lists the decisions-capable models, as OmniRoute's
+// handleSystemOneModels lists the decisions-capable models, as upstream's
 // /v1/systemone/models does. Flag-gated backends appear only when enabled; a
 // configured local Ollama contributes the models it has installed, and a
 // configured openai connection contributes the native Decisions model.
@@ -248,7 +248,7 @@ func (s *Server) handleSystemOneModels(w http.ResponseWriter, r *http.Request) {
 		add("typesafe", systemone.TypeSafeDefaultModel, "systemone")
 	}
 	// SubQ is decisions-only: its single model is listed while its connection
-	// exists, mirroring OmniRoute's active-provider catalog projection.
+	// exists, mirroring upstream's active-provider catalog projection.
 	if findConfiguredProvider(cfg, "subq") != nil {
 		add("subq", systemone.SubQDefaultModel, "systemone")
 	}
@@ -267,7 +267,7 @@ func (s *Server) handleSystemOneModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Native Decisions models are listed only when their connection exists,
-	// mirroring OmniRoute's authorized-catalog projection.
+	// mirroring upstream's authorized-catalog projection.
 	if findConfiguredProvider(cfg, decisions.ProviderID) != nil {
 		add(decisions.ProviderID, decisions.DefaultModelID, "decisions")
 	}

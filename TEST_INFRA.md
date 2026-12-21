@@ -3,7 +3,7 @@
 ## Test Philosophy
 - **Opaque-box, requirement-driven**: Tests interact with GoRoute strictly via CLI execution, HTTP endpoints, WebSocket/SSE streams, and SQLite persistence. No internal module hooks or non-public interfaces are used.
 - **Methodology**: 4-Tier verification combining Category-Partition, Boundary Value Analysis (BVA), Pairwise Combinatorial Testing, and Real-World Agent Workload Scenarios.
-- **Parity verification**: Matches OmniRoute reference behavior across telemetry, proxying, provider protocols, web dashboard SPA delivery, and zero mock/dummy data tolerance.
+- **Parity verification**: Matches reference gateway behavior across telemetry, proxying, provider protocols, web dashboard SPA delivery, and zero mock/dummy data tolerance.
 
 ---
 

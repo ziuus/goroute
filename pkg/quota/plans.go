@@ -19,12 +19,12 @@ type QuotaDimension struct {
 	Window string  `json:"window"`
 	Limit  float64 `json:"limit"`
 	// PoolID is the quota_consumption dimension key's pool segment. It is not
-	// part of OmniRoute's provider plan JSON (dimensions.ts DimensionKey adds it
+	// part of upstream's provider plan JSON (dimensions.ts DimensionKey adds it
 	// at read time), so it never appears in a plan response.
 	PoolID string `json:"-"`
 }
 
-// ProviderPlan mirrors OmniRoute's ProviderPlan
+// ProviderPlan mirrors upstream's ProviderPlan
 // (src/lib/db/providerPlans.ts:22-28 and dimensions.ts): a manual per-connection
 // override, or the auto plan the catalog registry resolves for a provider.
 type ProviderPlan struct {
@@ -34,7 +34,7 @@ type ProviderPlan struct {
 	Source       string           `json:"source"`
 }
 
-// epsilon is OmniRoute's Number.EPSILON placeholder limit: a dimension whose
+// epsilon is upstream's Number.EPSILON placeholder limit: a dimension whose
 // limit is unknown and must be configured manually.
 var epsilon = math.Nextafter(0, 1)
 

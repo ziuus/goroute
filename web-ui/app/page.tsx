@@ -200,7 +200,7 @@ export default function GoRouteDashboard() {
   const [providerFilter, setProviderFilter] = useState<'all' | 'active' | 'has_accounts'>('all');
   const [providerSortBy, setProviderSortBy] = useState<'accounts' | 'name'>('accounts');
 
-  // Dedicated Provider Studio State (OmniRoute parity)
+  // Dedicated Provider Studio State
   const [selectedProviderStudio, setSelectedProviderStudio] = useState<string | null>(null);
   const [studioFilter, setStudioFilter] = useState<'all' | 'active' | 'error' | 'banned' | 'exhausted'>('all');
   const [studioSearch, setStudioSearch] = useState('');
@@ -211,7 +211,7 @@ export default function GoRouteDashboard() {
   const [selectedAccounts, setSelectedAccounts] = useState<Record<string, boolean>>({});
   const [reorderMode, setReorderMode] = useState(false);
 
-  // OmniRoute-Parity Collapsible Sidebar & System Controls
+  // Collapsible Sidebar & System Controls
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarSearch, setSidebarSearch] = useState('');
   const [showRestartModal, setShowRestartModal] = useState(false);
@@ -844,8 +844,8 @@ wire_api = "responses"`;
     }
   };
 
-  const handleSyncFromOmniRoute = async () => {
-    showToast('Synchronizing all accounts and credentials from OmniRoute...');
+  const handleSyncLocalVault = async () => {
+    showToast('Synchronizing accounts and credentials from local vault...');
     try {
       const res = await fetch('/api/providers/sync-omniroute', { method: 'POST' }).then(r => r.json());
       if (res.status === 'ok') {
@@ -1284,7 +1284,7 @@ wire_api = "responses"`;
         </div>
       )}
 
-      {/* OmniRoute Two-Column Layout Shell */}
+      {/* Two-Column Layout Shell */}
       <div className="flex min-h-screen">
         {/* Left Collapsible Sidebar */}
         <aside className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0D1117] transition-all duration-300 ${
@@ -3717,20 +3717,20 @@ wire_api = "responses"`;
             </div>
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              {/* OmniRoute Sync & Cooldown Actions */}
+              {/* Local Vault Sync & Cooldown Actions */}
               <div className="liquid-card p-6">
-                <h3 className="text-sm font-semibold tracking-tight">OmniRoute Synchronization</h3>
+                <h3 className="text-sm font-semibold tracking-tight">Local Vault Synchronization</h3>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Import credentials, OAuth accounts, and combos directly from local OmniRoute storage.sqlite with pure Go AES-256-GCM.
+                  Import credentials, OAuth accounts, and combos directly from a local SQLite vault with pure Go AES-256-GCM.
                 </p>
 
                 <div className="mt-5 flex flex-wrap gap-3">
                   <button
-                    onClick={handleSyncFromOmniRoute}
+                    onClick={handleSyncLocalVault}
                     className="flex items-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-2.5 text-xs font-semibold text-white shadow-md shadow-blue-500/20 "
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    <span>Sync All from OmniRoute</span>
+                    <span>Sync Local Vault</span>
                   </button>
 
                   <button

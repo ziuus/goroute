@@ -24,8 +24,8 @@ import (
 // so the full dispatch path can be exercised without network access.
 func overrideRegistryEndpoint(t *testing.T, id, family, endpoint string) {
 	t.Helper()
-	for i := range catalog.OmniRouteRegistry {
-		entry := &catalog.OmniRouteRegistry[i]
+	for i := range catalog.ProviderRegistry {
+		entry := &catalog.ProviderRegistry[i]
 		if entry.ID != id {
 			continue
 		}
@@ -34,19 +34,19 @@ func overrideRegistryEndpoint(t *testing.T, id, family, endpoint string) {
 		case "embedding":
 			original := entry.EmbeddingBaseURL
 			entry.EmbeddingBaseURL = endpoint
-			t.Cleanup(func() { catalog.OmniRouteRegistry[index].EmbeddingBaseURL = original })
+			t.Cleanup(func() { catalog.ProviderRegistry[index].EmbeddingBaseURL = original })
 		case "rerank":
 			original := entry.RerankBaseURL
 			entry.RerankBaseURL = endpoint
-			t.Cleanup(func() { catalog.OmniRouteRegistry[index].RerankBaseURL = original })
+			t.Cleanup(func() { catalog.ProviderRegistry[index].RerankBaseURL = original })
 		case "moderation":
 			original := entry.ModerationBaseURL
 			entry.ModerationBaseURL = endpoint
-			t.Cleanup(func() { catalog.OmniRouteRegistry[index].ModerationBaseURL = original })
+			t.Cleanup(func() { catalog.ProviderRegistry[index].ModerationBaseURL = original })
 		case "chat":
 			original := entry.BaseURL
 			entry.BaseURL = endpoint
-			t.Cleanup(func() { catalog.OmniRouteRegistry[index].BaseURL = original })
+			t.Cleanup(func() { catalog.ProviderRegistry[index].BaseURL = original })
 		default:
 			t.Fatalf("unknown family %q", family)
 		}

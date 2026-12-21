@@ -13,7 +13,7 @@ type CatalogEntry struct {
 	BaseURL    string `json:"base_url"`
 	AuthType   string `json:"auth_type"` // "apikey", "oauth", "refresh_token", "none"
 	AuthHeader string `json:"auth_header,omitempty"`
-	// Headers are static headers OmniRoute's registry sends with every request
+	// Headers are static headers upstream's registry sends with every request
 	// to this provider (editor names, product tags, funding selectors).
 	Headers        map[string]string `json:"headers,omitempty"`
 	Alias          string            `json:"alias,omitempty"`
@@ -96,14 +96,14 @@ func (e CatalogEntry) Supported() bool {
 	if !nativeTypes[e.Type] {
 		return false
 	}
-	// Some OpenAI-compatible surfaces have no fixed endpoint: OmniRoute itself
+	// Some OpenAI-compatible surfaces have no fixed endpoint: upstream itself
 	// requires the caller to supply the resource/deployment URL. They are
 	// executable once that URL is configured.
 	if e.NeedsBaseURL && (e.Type == "openai" || e.Type == "gitlab") {
 		return true
 	}
 	// "auto" has no upstream of its own: GoRoute's router picks a configured
-	// provider, which is exactly what OmniRoute's zero-config entry does.
+	// provider, which is exactly what upstream's zero-config entry does.
 	if e.Type == "auto" {
 		return true
 	}
@@ -269,13 +269,13 @@ func (e CatalogEntry) imageFamilyExecutable() bool {
 	return e.MusicSupported() || e.OCRSupported() || e.UpscaleSupported()
 }
 
-// All returns every provider definition, OmniRoute registry first, then any
+// All returns every provider definition, upstream registry first, then any
 // curated-only entries. Generated entries win on ID collisions because they
 // carry the authoritative upstream API endpoint and auth header.
 func All() []CatalogEntry {
-	all := make([]CatalogEntry, 0, len(OmniRouteRegistry)+len(Registry))
-	seen := make(map[string]bool, len(OmniRouteRegistry)+len(Registry))
-	for _, e := range OmniRouteRegistry {
+	all := make([]CatalogEntry, 0, len(ProviderRegistry)+len(Registry))
+	seen := make(map[string]bool, len(ProviderRegistry)+len(Registry))
+	for _, e := range ProviderRegistry {
 		if seen[e.ID] {
 			continue
 		}

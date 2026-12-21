@@ -76,7 +76,7 @@ func syntxJSON(ctx context.Context, method, url, token string, body interface{})
 	return resp.StatusCode, raw, nil
 }
 
-// syntxTarget splits "ai_name/model_type" the way OmniRoute's registry parser
+// syntxTarget splits "ai_name/model_type" the way upstream's registry parser
 // does, falling back to the family's default service.
 func syntxTarget(model, fallback string) (aiName, modelType string) {
 	model = strings.TrimSpace(model)

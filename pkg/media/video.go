@@ -9,7 +9,7 @@ import (
 )
 
 // DoVideo creates a video generation job and polls it to completion, following
-// each provider's documented async contract from OmniRoute's executors.
+// each provider's documented async contract from upstream's executors.
 func DoVideo(ctx context.Context, spec VideoSpec, credential string, req VideoRequest) (*VideoResult, error) {
 	if spec.BaseURL == "" {
 		return nil, fmt.Errorf("provider %s has no video endpoint", spec.ProviderID)
@@ -387,7 +387,7 @@ func videoFal(ctx context.Context, spec VideoSpec, cred string, req VideoRequest
 	return okResult(videoURLFrom(decodeJSON(bodyRaw)), "mp4"), nil
 }
 
-// videoSegmind mirrors OmniRoute's Segmind video provider: POST {base}/{model}
+// videoSegmind mirrors upstream's Segmind video provider: POST {base}/{model}
 // with x-api-key auth, answered with raw video bytes.
 func videoSegmind(ctx context.Context, spec VideoSpec, cred string, req VideoRequest, base string) (*VideoResult, error) {
 	endpoint := base + "/" + strings.TrimPrefix(req.Model, "/")

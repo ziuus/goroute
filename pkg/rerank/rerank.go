@@ -1,5 +1,5 @@
 // Package rerank implements the /v1/rerank family. Endpoints and wire protocols
-// come from the catalog generated from OmniRoute's rerank registry.
+// come from the catalog generated from upstream's rerank registry.
 //
 // Cohere-compatible upstreams receive the caller's body and answer in Cohere's
 // shape, which is relayed verbatim. NVIDIA, Voyage and DeepInfra each use a

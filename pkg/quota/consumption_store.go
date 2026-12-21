@@ -13,7 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ConsumptionStore is GoRoute's port of OmniRoute's quota_consumption ledger
+// ConsumptionStore is GoRoute's port of upstream's quota_consumption ledger
 // (src/lib/db/quotaConsumption.ts, src/lib/quota/sqliteQuotaStore.ts). It is a
 // persistent SQLite table of 2-bucket sliding-window counters keyed on
 // (api_key_id, dimension_key, bucket_index), where
@@ -42,7 +42,7 @@ type ConsumptionEvent struct {
 	UpdatedAt    int64   `json:"updatedAt"`
 }
 
-// consumptionWindowMs is OmniRoute's WINDOW_MS table.
+// consumptionWindowMs is upstream's WINDOW_MS table.
 func consumptionWindowMs(window string) int64 {
 	switch window {
 	case "hourly":

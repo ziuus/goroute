@@ -108,7 +108,7 @@ func (s *Server) percentAttribution(pool quota.QuotaPool, connection, provider, 
 	}
 	consumed = consumedByKey[apiKeyID]
 	ok = true
-	// apply reading to store? For self-view we should not write? OmniRoute preview never writes.
+	// apply reading to store? For self-view we should not write? upstream preview never writes.
 	// For consistency, observe (write) in background? Skip to avoid mutation in read.
 	_ = provider
 	_ = window

@@ -13,7 +13,7 @@ type SensitiveRule struct {
 	Severity    string
 }
 
-// Built-in credential & secret patterns (OmniRoute parity: credentialPatterns.ts + piiMasker.ts)
+// Built-in credential & secret patterns (compat parity: credentialPatterns.ts + piiMasker.ts)
 var (
 	CredentialRules = []SensitiveRule{
 		{Name: "openai_proj", Regex: regexp.MustCompile(`sk-proj-[A-Za-z0-9_-]{20,}`), Replacement: "[REDACTED:openai]", Severity: "high"},
@@ -37,7 +37,7 @@ var (
 		{Name: "phone_us", Regex: regexp.MustCompile(`(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}`), Replacement: "[PHONE_REDACTED]", Severity: "medium"},
 	}
 
-	// Prompt injection and jailbreak escape patterns (OmniRoute parity: promptInjection.ts)
+	// Prompt injection and jailbreak escape patterns (compat parity: promptInjection.ts)
 	InjectionRules = []SensitiveRule{
 		{Name: "system_override_inline", Regex: regexp.MustCompile(`(?i)\bsystem\s*:\s*override\b`), Severity: "high"},
 		{Name: "markdown_system_block", Regex: regexp.MustCompile("(?i)`{3,}\\s*system\\b"), Severity: "high"},

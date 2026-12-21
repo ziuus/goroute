@@ -1,8 +1,8 @@
-// Package systemone implements OmniRoute's System One typed-decision wire.
+// Package systemone implements upstream's System One typed-decision wire.
 //
 // POST {base}/v1/systemone takes a `state` plus a map of typed questions
 // (`noul` / `choice` / `score`) and answers with calibrated probabilities.
-// Four backends serve it, selected by the model id and gated like OmniRoute:
+// Four backends serve it, selected by the model id and gated like upstream:
 //
 //	typesafe/<model>             api.typesafe.ai (native, always on)
 //	jev-* / (no model)           api.typesafe.ai default alias
@@ -58,10 +58,10 @@ const (
 	// OllamaDefaultBaseURL is a stock local Ollama's OpenAI-compatible base.
 	OllamaDefaultBaseURL = "http://localhost:11434/v1"
 
-	// FlagCloudflareBackend is OmniRoute's default-off flag for the Workers AI
+	// FlagCloudflareBackend is upstream's default-off flag for the Workers AI
 	// decisions backend.
 	FlagCloudflareBackend = "SYSTEMONE_CLOUDFLARE_BACKEND_ENABLED"
-	// FlagOllamaLocalBackend is OmniRoute's default-off flag for the local
+	// FlagOllamaLocalBackend is upstream's default-off flag for the local
 	// Ollama decisions backend.
 	FlagOllamaLocalBackend = "SYSTEMONE_OLLAMA_LOCAL_BACKEND_ENABLED"
 
@@ -72,7 +72,7 @@ const (
 	// DefaultTimeout bounds the whole round trip, body included.
 	DefaultTimeout = 8 * time.Second
 
-	// OllamaTextBodyMaxBytes / OllamaImageBodyMaxBytes mirror OmniRoute's
+	// OllamaTextBodyMaxBytes / OllamaImageBodyMaxBytes mirror upstream's
 	// request caps for the local decisions wire.
 	OllamaTextBodyMaxBytes  = 64 << 10
 	OllamaImageBodyMaxBytes = 32 << 20
@@ -99,7 +99,7 @@ const (
 )
 
 // NodeType is the provider type of a configured System One node, mirroring
-// OmniRoute's SYSTEM_ONE_NODE_TYPE.
+// upstream's SYSTEM_ONE_NODE_TYPE.
 const NodeType = "systemone-compatible"
 
 // Target is a client model id resolved onto the backend that serves it.
@@ -190,7 +190,7 @@ var CloudflareDecisionModels = map[string]string{
 
 // BackendEnabled reports whether a backend is switched on. TypeSafe and
 // OpenRouter are always available; Cloudflare and local Ollama follow
-// OmniRoute's default-off flags, read from the same env names. An unreadable
+// upstream's default-off flags, read from the same env names. An unreadable
 // or absent flag keeps the backend refused (fail closed).
 func BackendEnabled(backend Backend) bool {
 	switch backend {
@@ -222,7 +222,7 @@ func FlagForBackend(backend Backend) string {
 	return ""
 }
 
-// ResolveModel maps a client model id to the backend OmniRoute selects:
+// ResolveModel maps a client model id to the backend upstream selects:
 //
 //	typesafe/<model>             → native TypeSafe   (model <model>)
 //	jev-latest / (no model)      → native TypeSafe   (default alias)
@@ -408,7 +408,7 @@ func CloudflareRequest(base, accountID string, req Request) (string, []byte, err
 
 // unwrapCloudflare turns `{success, result}` into the native
 // `{model, answers, usage}` body. A 200 without a usable result is a 502, as
-// OmniRoute reports it.
+// upstream reports it.
 func unwrapCloudflare(raw []byte) (json.RawMessage, error) {
 	var envelope struct {
 		Success bool            `json:"success"`
@@ -559,7 +559,7 @@ var rawBase64 = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
 // buildOllamaBody applies Ollama's narrower contract to a decision request and
 // builds the upstream body: at most 64 questions, 2–26 candidates per
 // choice/score question, no chat sampling fields, raw base64 images only, and
-// OmniRoute's body caps.
+// upstream's body caps.
 func buildOllamaBody(req Request) ([]byte, error) {
 	if strings.TrimSpace(req.Model) == "" {
 		return nil, &RequestError{Status: http.StatusBadRequest, Message: "ollama-local decisions model is required"}

@@ -82,7 +82,7 @@ type QuotaCombo struct {
 	UpdatedAt string      `json:"updatedAt"`
 }
 
-// ComboStore is GoRoute's store for the managed combo rows. OmniRoute keeps
+// ComboStore is GoRoute's store for the managed combo rows. upstream keeps
 // them in the combos table (src/lib/db/combos.ts); GoRoute keeps the quota
 // subset it mints and prunes itself, keyed by name like getComboByName.
 type ComboStore struct {

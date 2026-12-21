@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// PoolAllocation is OmniRoute's quota allocation row: one API key's share of a
+// PoolAllocation is upstream's quota allocation row: one API key's share of a
 // pool, its cap, policy and (consent pools only) what it lends to other keys.
 type PoolAllocation struct {
 	APIKeyID       string   `json:"apiKeyId"`
@@ -26,7 +26,7 @@ type PoolAllocation struct {
 	LendingUntil   *int64   `json:"lendingUntil,omitempty"`
 }
 
-// QuotaPool mirrors OmniRoute's QuotaPool (src/lib/db/quotaPools.ts:87): a set
+// QuotaPool mirrors upstream's QuotaPool (src/lib/db/quotaPools.ts:87): a set
 // of member connections sharing one provider budget, with per-key allocations.
 type QuotaPool struct {
 	ID            string           `json:"id"`
@@ -38,12 +38,12 @@ type QuotaPool struct {
 	Allocations   []PoolAllocation `json:"allocations"`
 	BorrowMode    string           `json:"borrowMode"`
 	// MemberBreakdown is not stored on the pool row; it is a PATCH-only flag
-	// that the admin route persists next to the pool (same as OmniRoute's
+	// that the admin route persists next to the pool (same as upstream's
 	// quotaMemberBreakdown table). Kept here so GET can report it.
 	MemberBreakdown bool `json:"memberBreakdown,omitempty"`
 }
 
-// QuotaGroup is OmniRoute's quota group (src/lib/db/quotaGroups.ts).
+// QuotaGroup is upstream's quota group (src/lib/db/quotaGroups.ts).
 type QuotaGroup struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -82,7 +82,7 @@ var (
 )
 
 // PoolStore is the in-process quota pool store. It is the GoRoute equivalent of
-// OmniRoute's SQLite-backed quota_pools/quota_allocations/quota_groups/
+// upstream's SQLite-backed quota_pools/quota_allocations/quota_groups/
 // quota_schedules tables (src/lib/db/quotaPools.ts, quotaGroups.ts,
 // quotaSchedules.ts) and keeps the same ordering (createdAt ascending).
 type PoolStore struct {
@@ -98,7 +98,7 @@ type PoolStore struct {
 	path string
 }
 
-// poolSnapshot is the persisted form of the store: OmniRoute keeps these rows
+// poolSnapshot is the persisted form of the store: upstream keeps these rows
 // in SQLite (quota_pools/quota_allocations/quota_groups/quota_schedules), so a
 // restarted GoRoute must reload them for the consumption ledger's pool ids to
 // keep resolving.
@@ -120,7 +120,7 @@ func NewPoolStore() *PoolStore {
 
 // SetPersistence points the store at a JSON snapshot and loads it when present.
 // Later mutations are written back atomically (temp file + rename), so quota
-// pools, groups and schedules survive a process restart like OmniRoute's
+// pools, groups and schedules survive a process restart like upstream's
 // SQLite tables do.
 func (s *PoolStore) SetPersistence(path string) error {
 	s.mu.Lock()
@@ -328,7 +328,7 @@ func allocationFingerprint(allocations []PoolAllocation) string {
 	return out
 }
 
-// Ensure implements POST /api/quota/pools?ensure=true (OmniRoute's ensurePool):
+// Ensure implements POST /api/quota/pools?ensure=true (upstream's ensurePool):
 // an existing pool with the same name and primary connection is updated instead
 // of duplicated.
 func (s *PoolStore) Ensure(input PoolCreate) (QuotaPool, bool, bool) {
@@ -484,7 +484,7 @@ func (s *PoolStore) GetGroup(id string) (QuotaGroup, bool) {
 }
 
 // DeleteGroup removes a group, refusing the protected seed group and groups
-// that still have pools (both are 409s in OmniRoute's route).
+// that still have pools (both are 409s in upstream's route).
 func (s *PoolStore) DeleteGroup(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

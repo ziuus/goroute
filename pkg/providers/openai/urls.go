@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// defaultAzureAPIVersion mirrors OmniRoute's AzureOpenAIExecutor default.
+// defaultAzureAPIVersion mirrors upstream's AzureOpenAIExecutor default.
 const defaultAzureAPIVersion = "2024-12-01-preview"
 
 var (
@@ -16,7 +16,7 @@ var (
 )
 
 // ChatEndpoint builds the upstream chat-completions URL for a provider's API
-// kind. The kinds mirror OmniRoute's per-provider normalizers:
+// kind. The kinds mirror upstream's per-provider normalizers:
 //
 //	azure-openai  deployment path plus api-version query, api-key header
 //	azure-ai      Foundry /openai/v1 or classic deployment path
@@ -89,14 +89,14 @@ func ModelsEndpoint(kind, baseURL string) (string, error) {
 }
 
 // normalizeAzureOpenAIBase strips /openai and any deployment chat suffix, like
-// OmniRoute's normalizeAzureBaseUrl.
+// upstream's normalizeAzureBaseUrl.
 func normalizeAzureOpenAIBase(base string) string {
 	base = regexp.MustCompile(`(?i)/openai$`).ReplaceAllString(base, "")
 	base = azureOpenAIDeploymentSuffix.ReplaceAllString(base, "")
 	return strings.TrimRight(base, "/")
 }
 
-// normalizeAzureAIBase mirrors OmniRoute's normalizeAzureAiBaseUrl.
+// normalizeAzureAIBase mirrors upstream's normalizeAzureAiBaseUrl.
 func normalizeAzureAIBase(base string) string {
 	lower := strings.ToLower(base)
 	for _, suffix := range []string{"/chat/completions", "/responses", "/models"} {
@@ -147,7 +147,7 @@ func buildAzureAIURL(base, model string) string {
 	return normalizeAzureAIBase(base) + "/chat/completions"
 }
 
-// buildDataRobotURL mirrors OmniRoute's buildDataRobotChatUrl.
+// buildDataRobotURL mirrors upstream's buildDataRobotChatUrl.
 func buildDataRobotURL(base string) string {
 	lower := strings.ToLower(base)
 	if strings.HasSuffix(lower, "/chat/completions") {
@@ -168,7 +168,7 @@ func buildDataRobotURL(base string) string {
 	return base + "/api/v2/genai/llmgw/chat/completions/"
 }
 
-// normalizeWatsonxBase mirrors OmniRoute's normalizeWatsonxBaseUrl.
+// normalizeWatsonxBase mirrors upstream's normalizeWatsonxBaseUrl.
 func normalizeWatsonxBase(base string) string {
 	stripped := stripChatSuffix(base, "/chat/completions", "/completions", "/embeddings", "/models")
 	lower := strings.ToLower(stripped)
@@ -191,7 +191,7 @@ func normalizeWatsonxBase(base string) string {
 	return stripped
 }
 
-// normalizeOCIBase mirrors OmniRoute's normalizeOciBaseUrl.
+// normalizeOCIBase mirrors upstream's normalizeOciBaseUrl.
 func normalizeOCIBase(base string) string {
 	stripped := stripChatSuffix(base, "/chat/completions", "/responses", "/models")
 	lower := strings.ToLower(stripped)

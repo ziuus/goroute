@@ -374,7 +374,7 @@ func TestSubQTarget(t *testing.T) {
 		t.Errorf("url = %q", target.URL)
 	}
 	if !BackendEnabled(BackendSubQ) || FlagForBackend(BackendSubQ) != "" {
-		t.Error("subq is not flag-gated in OmniRoute")
+		t.Error("subq is not flag-gated in upstream")
 	}
 	for _, base := range []string{"", "https://api.subq.ai/v1/systemone", "https://elsewhere.example/v1"} {
 		if got := Endpoint(BackendSubQ, base); got != "https://api.subq.ai/v1/systemone" {

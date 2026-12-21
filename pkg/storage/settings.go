@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-// SystemSettings matches OmniRoute's complete key_value runtime settings map.
+// SystemSettings matches upstream's complete key_value runtime settings map.
 type SystemSettings struct {
 	CloudEnabled                            bool              `json:"cloudEnabled"`
 	TailscaleEnabled                        bool              `json:"tailscaleEnabled"`
@@ -38,7 +38,7 @@ type SystemSettings struct {
 	HiddenSidebarItems                      []string          `json:"hiddenSidebarItems"`
 }
 
-// DefaultSettings returns full default values conforming to OmniRoute core defaults.
+// DefaultSettings returns full default values conforming to upstream core defaults.
 func DefaultSettings() SystemSettings {
 	return SystemSettings{
 		CloudEnabled:                       false,

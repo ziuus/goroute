@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// BatchRecord matches OpenAI / OmniRoute batch jobs.
+// BatchRecord matches OpenAI / upstream batch jobs.
 type BatchRecord struct {
 	ID               string    `json:"id"`
 	Endpoint         string    `json:"endpoint"`
@@ -21,7 +21,7 @@ type BatchRecord struct {
 	CompletedAt      *time.Time `json:"completedAt,omitempty"`
 }
 
-// AuditLogRecord matches OmniRoute's administrative compliance action record.
+// AuditLogRecord matches upstream's administrative compliance action record.
 type AuditLogRecord struct {
 	ID           string    `json:"id"`
 	Action       string    `json:"action"`

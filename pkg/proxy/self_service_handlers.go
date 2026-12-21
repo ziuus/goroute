@@ -22,11 +22,11 @@ import (
 
 // ─── self-service (/v1/me/*) ─────────────────────────────────────────────────
 //
-// These ports follow OmniRoute's self-service contracts
+// These ports follow upstream's self-service contracts
 // (src/server/selfService/*.ts, src/lib/usage/apiKeySelfService.ts,
 // src/lib/quota/selfView.ts) but read GoRoute's own stores: request logs carry
 // the calling key and client session, and spend is priced from the ledger's
-// model table. OmniRoute's rows come from its SQLite usage history; GoRoute
+// model table. upstream's rows come from its SQLite usage history; GoRoute
 // keeps the same fields in its request log.
 
 var selfUsageRanges = map[string]time.Duration{
@@ -144,7 +144,7 @@ func selfKeyLogs(keyID string) []RequestLog {
 }
 
 // selfRetention reports the store's own retention horizon, which is the age of
-// the oldest request still retained (OmniRoute reports its configured usage
+// the oldest request still retained (upstream reports its configured usage
 // retention here).
 func selfRetention(logs []RequestLog, now time.Time) (time.Time, int) {
 	oldest := now
@@ -453,7 +453,7 @@ func (a *selfAggregate) merge(other *selfAggregate) {
 	}
 }
 
-// selfLimits mirrors OmniRoute's normalized limit list: the enforcer's own
+// selfLimits mirrors upstream's normalized limit list: the enforcer's own
 // window and comparison for the key's budget and RPM quota.
 func selfLimits(key *config.VirtualKey, logs []RequestLog, now time.Time, summary storage.BudgetSummary) []map[string]any {
 	limits := []map[string]any{}
@@ -571,7 +571,7 @@ func selfKeyAllowsProvider(key *config.VirtualKey, providerID, alias string) boo
 	return false
 }
 
-// selfPoolRefKey is OmniRoute's buildPoolRef (src/lib/quota/selfPoolRef.ts):
+// selfPoolRefKey is upstream's buildPoolRef (src/lib/quota/selfPoolRef.ts):
 // "qpr_" + the first 32 hex chars of HMAC-SHA256(secret, JSON([context, keyId,
 // poolId])). The ref is bound to the calling key and never exposes the pool id.
 func selfPoolRefKey(keyID, poolID string) string {
@@ -581,7 +581,7 @@ func selfPoolRefKey(keyID, poolID string) string {
 }
 
 // connectionProvider maps a pool member connection to its provider, the way
-// OmniRoute's resolveConnectionProvider does: by the provider id/alias, a
+// upstream's resolveConnectionProvider does: by the provider id/alias, a
 // provider-prefixed connection id, or one of the provider's account ids.
 func connectionProvider(cfg *config.Config, connection string) (string, string, bool) {
 	lower := strings.ToLower(strings.TrimSpace(connection))
@@ -627,7 +627,7 @@ func poolProvider(cfg *config.Config, pool quota.QuotaPool) (string, string, boo
 	return "", "", false
 }
 
-// effectiveWeights is OmniRoute's consentBorrow.effectiveWeights: each key's own
+// effectiveWeights is upstream's consentBorrow.effectiveWeights: each key's own
 // weight, or an equal split when no weight in the pool is positive.
 func effectiveWeights(allocations []quota.PoolAllocation) []float64 {
 	weights := make([]float64, len(allocations))
@@ -747,7 +747,7 @@ func selfScheduleBlock(ref string, schedule map[string]any, now time.Time) map[s
 	}
 }
 
-// buildSelfQuotaView is OmniRoute's selfQuotaResponseSchema, fed from the pool
+// buildSelfQuotaView is upstream's selfQuotaResponseSchema, fed from the pool
 // store the admin API writes (src/lib/quota/selfView.ts): only pools that hold
 // an allocation for the calling key and resolve to the requested provider are
 // visible, and each carries the key's own share, lending consent and blocks.
@@ -1035,7 +1035,7 @@ func (s *Server) handleSelfQuota(w http.ResponseWriter, r *http.Request) {
 			value := int64(raw)
 			if value < 1_000_000_000_000 {
 				// A value below the millisecond range reads as Unix seconds,
-				// the same conversion OmniRoute's lending handler applies.
+				// the same conversion upstream's lending handler applies.
 				value *= 1000
 			}
 			if value <= now.UnixMilli() {

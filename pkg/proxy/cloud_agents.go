@@ -18,7 +18,7 @@ import (
 	"github.com/ziuus/goroute/pkg/config"
 )
 
-// Cloud agent adapters ported from OmniRoute's src/lib/cloudAgent/agents/*.ts:
+// Cloud agent adapters ported from upstream's src/lib/cloudAgent/agents/*.ts:
 // same provider ids, create/status/message bodies, status inference and result
 // extraction. Credentials come from GoRoute's compat credential store or a
 // configured provider row; the stored baseUrl override is honoured so a
@@ -304,7 +304,7 @@ func cloudAgentAuthorize(req *http.Request, providerID, apiKey string) {
 
 // cloudAgentCall performs one adapter request and decodes a JSON object.
 // Non-2xx answers carry the upstream status but adapters report a fixed 500
-// message to the route caller, exactly like OmniRoute's try/catch.
+// message to the route caller, exactly like upstream's try/catch.
 func cloudAgentCall(ctx context.Context, providerID string, cred cloudAgentCredential, method, path string, body any) (map[string]any, int, error) {
 	base := cloudAgentBaseURL(providerID, cred.BaseURL)
 	var reader io.Reader

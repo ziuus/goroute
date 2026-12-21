@@ -1,7 +1,7 @@
 package catalog
 
 // ModerationFormats are the wire protocols pkg/moderation can execute. Both
-// providers in OmniRoute's moderation registry speak the OpenAI moderations
+// providers in upstream's moderation registry speak the OpenAI moderations
 // shape: POST {model, input}, JSON verdict returned as-is.
 var ModerationFormats = map[string]bool{
 	"openai": true,

@@ -34,7 +34,7 @@ type RequestLog struct {
 	TTFBMs          int64     `json:"ttfb_ms,omitempty"`
 
 	// Caller attribution, resolved from the request's key and client headers the
-	// same way OmniRoute's usage history records it.
+	// same way upstream's usage history records it.
 	APIKeyID        string   `json:"api_key_id,omitempty"`
 	APIKeyName      string   `json:"api_key_name,omitempty"`
 	Client          string   `json:"client,omitempty"`

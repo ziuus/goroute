@@ -17,7 +17,7 @@ func adminJSON(t *testing.T, method, url, body string) (int, string) {
 	return compatDo(t, method, url, strings.NewReader(body), adminAuth)
 }
 
-// The quota-sharing admin group (OmniRoute /api/quota/pools and
+// The quota-sharing admin group (upstream /api/quota/pools and
 // /api/quota/groups) creates pools that the key's /v1/me/quota view then
 // serves: create, update and delete through the API are visible to the key.
 func TestQuotaPoolAdminParity(t *testing.T) {

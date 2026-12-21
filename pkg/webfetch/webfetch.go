@@ -1,5 +1,5 @@
 // Package webfetch executes the URL-to-markdown fetch providers that
-// OmniRoute exposes on /v1/web/fetch. Those providers have no chat surface at
+// upstream exposes on /v1/web/fetch. Those providers have no chat surface at
 // all: their only wire is a fetch request that returns page content, so they
 // are catalog rows of their own family rather than chat providers.
 package webfetch

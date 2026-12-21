@@ -121,7 +121,7 @@ func IsIPAllowed(ipStr string) bool {
 	return true
 }
 
-// CacheConfig matches OmniRoute's semantic cache & prompt cache settings.
+// CacheConfig matches upstream's semantic cache & prompt cache settings.
 type CacheConfig struct {
 	SemanticCacheEnabled   bool    `json:"semanticCacheEnabled"`
 	SemanticCacheTTL       int     `json:"semanticCacheTTL"`

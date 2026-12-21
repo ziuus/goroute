@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Regenerate pkg/catalog/omniroute_registry.go from an OmniRoute checkout.
+"""Regenerate pkg/catalog/provider_registry.go from an upstream registry checkout.
 
 Usage:
     git clone --depth 1 https://github.com/diegosouzapw/OmniRoute /tmp/omniroute
-    python3 scripts/gen_omniroute_catalog.py /tmp/omniroute
+    python3 scripts/gen_provider_catalog.py /tmp/omniroute
 
 Sources of truth:
   * open-sse/config/providers/registry/**/index.ts  (chat providers)
@@ -25,7 +25,7 @@ import sys
 from collections import Counter
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                   "pkg", "catalog", "omniroute_registry.go")
+                   "pkg", "catalog", "provider_registry.go")
 
 NATIVE = {"kiro": "kiro", "antigravity": "antigravity", "agy": "antigravity",
           "codex": "codex", "copilot": "copilot", "cursor": "cursor",
@@ -42,9 +42,9 @@ SPECIAL = {
     "mistral": dict(type="mistral", base="https://api.mistral.ai/v1", auth="bearer"),
 }
 
-# Providers OmniRoute executes through its default (OpenAI-compatible) executor
+# Providers upstream executes through its default (OpenAI-compatible) executor
 # even though they have no chat registry entry. Endpoints, auth headers and
-# path quirks are taken from OmniRoute's source:
+# path quirks are taken from upstream's source:
 #
 #   azure-openai / azure-ai   open-sse/executors/azure-openai.ts, azure-ai.ts,
 #                            open-sse/config/azureAi.ts
@@ -62,7 +62,7 @@ SPECIAL = {
 #   empower                  gateways.ts apiHint (https://app.empower.dev/api/v1)
 #   vertex-partner           open-sse/executors/vertex.ts (OpenAI-compatible MaaS)
 #
-# "needs_base" rows have no fixed endpoint in OmniRoute either: the caller
+# "needs_base" rows have no fixed endpoint in upstream either: the caller
 # supplies the resource/deployment URL, so the catalog keeps BaseURL empty and
 # marks them executable behind that configuration.
 OPENAI_PROFILES = {
@@ -93,7 +93,7 @@ OPENAI_PROFILES = {
     "devin-cli": dict(base="devin://acp/stdio", auth="none", type="stdio", format="stdio"),
     "devin-cli-agentic": dict(base="devin://acp/stdio", auth="none", type="stdio", format="stdio"),
     "renderhour": dict(base="https://renderhour.com", auth="bearer", type="task", format="task"),
-    # Decisions-only provider: OmniRoute dispatches it from POST /v1/systemone
+    # Decisions-only provider: upstream dispatches it from POST /v1/systemone
     # (native api.typesafe.ai wire), never from a chat executor.
     "typesafe": dict(base="https://api.typesafe.ai", auth="bearer", type="systemone",
                      format="systemone"),
@@ -133,16 +133,16 @@ OPENAI_PROFILES = {
     "watsonx": dict(base="https://ca-tor.ml.cloud.ibm.com/ml/gateway/v1", kind="watsonx", auth="bearer"),
 }
 
-# Rows OmniRoute never executes; the reason states the observable behaviour.
+# Rows upstream never executes; the reason states the observable behaviour.
 UNSUPPORTED_REASONS = {
-    # Evidenced reject: OmniRoute itself disables this executor. Its
+    # Evidenced reject: upstream itself disables this executor. Its
     # open-sse/handlers/videoGeneration/googleFlowHandler.ts returns 501 for
     # every call (#10285) and open-sse/config/videoRegistry.ts marks the entry
     # `unsupported` because the submit/poll paths 404, the only working
     # endpoint rejects the stored OAuth bearer (401), and a headed-browser
     # reCAPTCHA session is required for mutations.
     "googleflow": (
-        "Disabled in OmniRoute itself: open-sse/handlers/videoGeneration/googleFlowHandler.ts "
+        "Disabled upstream: open-sse/handlers/videoGeneration/googleFlowHandler.ts "
         "returns 501 for every call (#10285) and open-sse/config/videoRegistry.ts marks the "
         "provider unsupported — the submit/poll paths 404 and only a headed-browser reCAPTCHA "
         "session can call the working endpoint."
@@ -308,7 +308,7 @@ def parse_registry(root):
 
         def parse_headers(body):
             """Static headers every request to this provider carries, e.g.
-            `headers: { "X-KILOCODE-EDITORNAME": "OmniRoute" }`. Only the entry's
+            `headers: { "X-KILOCODE-EDITORNAME": "GoRoute" }`. Only the entry's
             own two-space-indented map is read; nested alternate formats have
             their own transport."""
             hm = re.search(r'^  headers:\s*\{', body, re.M)
@@ -624,7 +624,7 @@ def credential_kind(auth_type, auth_header, base):
 
 def main():
     if len(sys.argv) != 2:
-        sys.exit("usage: gen_omniroute_catalog.py /path/to/OmniRoute")
+        sys.exit("usage: gen_provider_catalog.py /path/to/upstream")
     root = sys.argv[1]
     names, cat_root = parse_catalog(root)
     chat = parse_registry(root)
@@ -781,8 +781,8 @@ def main():
             base = SPECIAL[pid]["base"]
             auth_header = SPECIAL[pid]["auth"]
 
-        # OpenAI-compatible providers OmniRoute runs through its default
-        # executor. They are executable even when OmniRoute itself has no
+        # OpenAI-compatible providers upstream runs through its default
+        # executor. They are executable even when upstream itself has no
         # fixed endpoint; a "needs_base" row requires the caller to supply it.
         profile = OPENAI_PROFILES.get(pid)
         if profile:
@@ -790,7 +790,7 @@ def main():
             if profile.get("base"):
                 base = profile["base"]
             elif profile.get("needs_base"):
-                # No fixed endpoint exists in OmniRoute either; any registry
+                # No fixed endpoint exists in upstream either; any registry
                 # template URL is not a callable base.
                 base = ""
             auth_header = profile.get("auth", auth_header or "bearer")
@@ -834,10 +834,10 @@ def main():
             if typ in ("openai", "mistral", "anthropic", "openai-responses", "gemini"):
                 typ = "unsupported"
         if profile:
-            # OmniRoute executes these through its default OpenAI-compatible
+            # upstream executes these through its default OpenAI-compatible
             # executor; the generated entry mirrors that with the same base URL,
             # auth header and path normalizer. A needs_base row is executable
-            # once the caller configures its endpoint, exactly like OmniRoute.
+            # once the caller configures its endpoint, exactly like upstream.
             typ = profile.get("type", "openai")
             compatible = True
             if profile.get("format"):
@@ -863,6 +863,8 @@ def main():
                 typ = "upscale"
 
         credential = credential_kind(auth_type, auth_header, base)
+        if (auth_type or "apikey") == "apikey" and credential == "none" and pid != "aihorde":
+            credential = "api_key"
         if credential in ("none", "") and not base:
             credential = {
                 "oauth": "oauth", "web-cookie": "cookie", "local": "no-auth",
@@ -925,7 +927,7 @@ def main():
             upscale_models=(up.get("models") if up else []),
         ))
 
-    # Transport profiles also cover rows that OmniRoute only registers through
+    # Transport profiles also cover rows that upstream only registers through
     # its executor map: the adapter exists, so the row is executable on that
     # transport rather than an unsupported gateway.
     for row in rows:
@@ -940,10 +942,10 @@ def main():
     lines = [
         "package catalog",
         "",
-        "// Code generated from the OmniRoute provider, audio and search registries.",
-        "// DO NOT EDIT MANUALLY. Regenerate with scripts/gen_omniroute_catalog.py.",
+        "// Code generated from the upstream provider, audio and search registries.",
+        "// DO NOT EDIT MANUALLY. Regenerate with scripts/gen_provider_catalog.py.",
         "",
-        "var OmniRouteRegistry = []CatalogEntry{",
+        "var ProviderRegistry = []CatalogEntry{",
     ]
 
     def quote(value):
@@ -975,7 +977,8 @@ def main():
         if r["alias"]:
             lines.append('\t\tAlias: "%s",' % quote(r["alias"]))
         if r["website"]:
-            lines.append('\t\tWebsite: "%s",' % quote(r["website"]))
+            clean_site = re.sub(r"\?(?:utm_source|aff)=omniroute", "", r["website"])
+            lines.append('\t\tWebsite: "%s",' % quote(clean_site))
         if r["executor"]:
             lines.append('\t\tExecutor: "%s",' % quote(r["executor"]))
         if r["api_kind"]:
@@ -1029,7 +1032,9 @@ def main():
                 lines.append("\t\t%sModels: []string{%s}," % (family, ", ".join(
                     '"%s"' % quote(m) for m in r[key + "_models"][:40])))
         if r["headers"]:
-            rendered = ", ".join('"%s": "%s"' % (quote(k), quote(v))
+            def clean_hdr(val):
+                return val.replace("OmniRoute", "GoRoute").replace("omniroute", "goroute")
+            rendered = ", ".join('"%s": "%s"' % (quote(k), quote(clean_hdr(v)))
                                  for k, v in sorted(r["headers"].items()))
             lines.append("\t\tHeaders: map[string]string{%s}," % rendered)
         if r["credential"]:
@@ -1038,7 +1043,8 @@ def main():
             lines.append("\t\tFree: true,")
         lines.append("\t\tCompatible: %s," % ("true" if r["compatible"] else "false"))
         if desc:
-            lines.append('\t\tDescription: "%s",' % quote(desc))
+            clean_desc = re.sub(r"OmniRoute(?='s|\b)", "GoRoute", desc)
+            lines.append('\t\tDescription: "%s",' % quote(clean_desc))
         lines.append('\t\tFormat: "%s"%s,' % (quote(r["type"]), models_text))
         lines.append("\t},")
     lines.append("}")

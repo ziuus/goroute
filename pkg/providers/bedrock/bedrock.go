@@ -1,12 +1,12 @@
 // Package bedrock implements Amazon Bedrock's native Converse chat API.
 //
-// OmniRoute reaches Bedrock through the AWS SDK: it converts the OpenAI chat
+// upstream reaches Bedrock through the AWS SDK: it converts the OpenAI chat
 // request into Converse content blocks and calls
 // bedrock-runtime.<region>.amazonaws.com/model/<model>/converse, or the
 // /converse-stream variant for streaming. This adapter speaks the same wire
 // format directly: it signs the request with AWS Signature Version 4 when the
 // credential is an AWS access-key/secret pair, and falls back to the Bedrock API
-// key as a bearer token exactly like OmniRoute's httpBearerAuth preference.
+// key as a bearer token exactly like upstream's httpBearerAuth preference.
 //
 // Converse's streaming surface is the binary application/vnd.amazon.eventstream
 // framing, not SSE, so this package decodes those frames and re-emits OpenAI
@@ -35,7 +35,7 @@ import (
 
 const (
 	// DefaultRegion is Bedrock's default when neither the credential nor the
-	// endpoint names a region (OmniRoute's BEDROCK_DEFAULT_REGION).
+	// endpoint names a region (upstream's BEDROCK_DEFAULT_REGION).
 	DefaultRegion = "us-east-1"
 	service       = "bedrock"
 )
@@ -222,7 +222,7 @@ func (p *Provider) ChatCompletion(ctx context.Context, req *providers.ChatReques
 // inference profiles needs the control-plane host, which this adapter does not
 // call.
 // Models discovers the foundation models and system inference profiles this
-// account can call, the same control-plane listing OmniRoute's dashboard uses.
+// account can call, the same control-plane listing upstream's dashboard uses.
 // The control plane only accepts SigV4 credentials; a Bedrock API key is a
 // runtime-only credential.
 func (p *Provider) Models(ctx context.Context) ([]providers.ModelInfo, error) {
@@ -452,7 +452,7 @@ func buildConverseBody(req *providers.ChatRequest) (map[string]interface{}, erro
 	// Extended thinking is a Claude-on-Bedrock field and uses the Anthropic
 	// Messages shape, so a caller-provided thinking object passes through. An
 	// adaptive request without an explicit display defaults to summarized, the
-	// same way OmniRoute asks Claude to surface its reasoning.
+	// same way upstream asks Claude to surface its reasoning.
 	if thinking, ok := req.Thinking.(map[string]interface{}); ok && len(thinking) > 0 {
 		if kind, _ := thinking["type"].(string); kind == "adaptive" {
 			if _, hasDisplay := thinking["display"]; !hasDisplay {
@@ -471,7 +471,7 @@ func buildConverseBody(req *providers.ChatRequest) (map[string]interface{}, erro
 
 const maxCachePoints = 4
 
-// supportsCachePoints mirrors OmniRoute's rule: only Claude and Nova Converse
+// supportsCachePoints mirrors upstream's rule: only Claude and Nova Converse
 // models accept cachePoint blocks; other families reject the request.
 func supportsCachePoints(model string) bool {
 	id := strings.ToLower(model)

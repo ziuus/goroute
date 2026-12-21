@@ -11,7 +11,7 @@ import (
 	"github.com/ziuus/goroute/pkg/jina"
 )
 
-// Jina Foundation passthroughs: OmniRoute serves classify and segment from the
+// Jina Foundation passthroughs: upstream serves classify and segment from the
 // jina-ai connection (or JINA_AI_API_KEY) on fixed Jina hosts.
 func (s *Server) registerJinaRoutes() {
 	s.mux.Post("/v1/classify", s.handleJinaClassify)
@@ -63,7 +63,7 @@ func readJinaBody(w http.ResponseWriter, r *http.Request) ([]byte, map[string]js
 }
 
 // resolveJinaCredential prefers the configured jina-ai connection and falls
-// back to JINA_AI_API_KEY, as OmniRoute's dashboard-then-env lookup does.
+// back to JINA_AI_API_KEY, as upstream's dashboard-then-env lookup does.
 func (s *Server) resolveJinaCredential(cfg *config.Config) string {
 	if cfg != nil {
 		if p := findConfiguredProvider(cfg, jina.ProviderID); p != nil {
@@ -97,7 +97,7 @@ func (s *Server) forwardJina(w http.ResponseWriter, r *http.Request, url string,
 	_, _ = w.Write(answer)
 }
 
-// validateClassify enforces OmniRoute's v1ClassifySchema: input is a non-empty
+// validateClassify enforces upstream's v1ClassifySchema: input is a non-empty
 // string or a non-empty array, labels (when present) is a non-empty list of
 // names, and the optional ids are non-empty strings. Unknown fields pass
 // through.
@@ -146,7 +146,7 @@ func validateClassify(raw map[string]json.RawMessage) error {
 	return nil
 }
 
-// validateSegment enforces OmniRoute's v1SegmentSchema: content is required,
+// validateSegment enforces upstream's v1SegmentSchema: content is required,
 // tokenizer is a non-empty string when present, the return flags are booleans,
 // and max_chunk_length is positive.
 func validateSegment(raw map[string]json.RawMessage) error {

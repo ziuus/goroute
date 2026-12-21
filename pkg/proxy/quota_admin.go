@@ -19,7 +19,7 @@ import (
 
 // ─── management quota pools ──────────────────────────────────────────────────
 //
-// OmniRoute exposes the quota-sharing admin surface at /api/quota/pools and
+// upstream exposes the quota-sharing admin surface at /api/quota/pools and
 // /api/quota/groups (src/app/api/quota/pools/route.ts,
 // src/app/api/quota/pools/[id]/route.ts, src/app/api/quota/groups/route.ts,
 // src/app/api/quota/groups/[id]/route.ts, plus the pool usage/log/schedules
@@ -67,10 +67,10 @@ func (s *Server) managementAuthorized(r *http.Request) bool {
 	if s.cliTokenValid(r) || s.dashboardSessionValid(r) {
 		return true
 	}
-	// Trusted loopback internal callers are allowed, matching OmniRoute's
+	// Trusted loopback internal callers are allowed, matching upstream's
 	// internal-service auth path.
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-OmniRoute-Peer-Locality")), "loopback") &&
-		strings.TrimSpace(r.Header.Get("X-OmniRoute-Video-Bridge-Broker")) != "" {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-upstream-Peer-Locality")), "loopback") &&
+		strings.TrimSpace(r.Header.Get("X-upstream-Video-Bridge-Broker")) != "" {
 		return true
 	}
 	return false
@@ -112,7 +112,7 @@ func (s *Server) cliTokenValid(r *http.Request) bool {
 	}
 	candidates := []string{
 		strings.TrimSpace(r.Header.Get("X-CLI-Token")),
-		strings.TrimSpace(r.Header.Get("X-OmniRoute-CLI-Token")),
+		strings.TrimSpace(r.Header.Get("X-upstream-CLI-Token")),
 	}
 	if auth := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(auth), "bearer ") {
 		candidates = append(candidates, strings.TrimSpace(auth[7:]))

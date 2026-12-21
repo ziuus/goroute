@@ -1,10 +1,10 @@
-// Package decisions implements OmniRoute's native OpenAI Decisions wire
+// Package decisions implements upstream's native OpenAI Decisions wire
 // (POST /v1/decisions, #18838).
 //
 // A Decisions request is its own format: `input` plus an ordered `questions`
 // array answered in an ordered `answers` array. It is never translated to or
 // from chat or to the System One `state`/`questions` map. The outbound call
-// follows the same guarded decision transport OmniRoute uses: redirects
+// follows the same guarded decision transport upstream uses: redirects
 // refused, a 5 s timeout, a 64 KiB answer cap and status-only failures.
 package decisions
 
@@ -37,8 +37,8 @@ const (
 	// DefaultTimeout is the decision timeout ceiling.
 	DefaultTimeout = 5 * time.Second
 	// DecisionHeader marks an outbound request as a decision-model call, as
-	// OmniRoute's decision transport does.
-	DecisionHeader = "x-omniroute-decision-model"
+	// upstream's decision transport does.
+	DecisionHeader = "x-goroute-decision-model"
 )
 
 // RequestError is a caller-side rejection carrying the status and message the
@@ -51,7 +51,7 @@ type RequestError struct {
 func (e *RequestError) Error() string { return e.Message }
 
 // UpstreamError is a failed decision call, already mapped to the client-facing
-// status OmniRoute returns (4xx keeps its status, everything else is a 502,
+// status upstream returns (4xx keeps its status, everything else is a 502,
 // timeouts are 504).
 type UpstreamError struct {
 	StatusCode int
@@ -357,7 +357,7 @@ func validateLevels(raw []json.RawMessage) error {
 }
 
 // Decide forwards one validated Decisions request and returns the upstream
-// envelope untouched. Failures carry the client-facing status OmniRoute maps:
+// envelope untouched. Failures carry the client-facing status upstream maps:
 // a 4xx upstream status is kept, timeouts are 504, everything else is 502.
 func Decide(ctx context.Context, spec Spec, body map[string]json.RawMessage, target Target) (json.RawMessage, error) {
 	if strings.TrimSpace(spec.URL) == "" {

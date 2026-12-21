@@ -1,4 +1,4 @@
-// OmniRoute-compatible support routes: routing explainability, self-service
+// upstream-compatible support routes: routing explainability, self-service
 // key views, files/media, cloud agents, leases, registered keys, plugin
 // manifest, Muse Code catalog and the auto-combo candidate listing.
 package proxy
@@ -138,7 +138,7 @@ func rawBearer(r *http.Request) string {
 }
 
 // compatAuthorize resolves the caller's virtual key. In an open deployment
-// (no keys configured) anonymous callers are allowed, matching OmniRoute's
+// (no keys configured) anonymous callers are allowed, matching upstream's
 // REQUIRE_API_KEY=false default; otherwise a configured key is required.
 func (s *Server) compatAuthorize(r *http.Request) (*config.VirtualKey, bool) {
 	if s.keyMgr == nil || !s.keyMgr.HasKeys() {
@@ -1139,7 +1139,7 @@ func (s *Server) handleMuseCodeModels(w http.ResponseWriter, r *http.Request) {
 	}
 	models := entry.Models
 	if len(models) == 0 {
-		// OmniRoute reuses the provider's live model sync for this catalog. The
+		// upstream reuses the provider's live model sync for this catalog. The
 		// registry declares no static roster, so ask the configured upstream.
 		var provider *config.ProviderConfig
 		for i := range cfg.Providers {
@@ -1253,8 +1253,8 @@ func (s *Server) registerOmniCompatRoutes() {
 	register(http.MethodPost, "/multimodal-embeddings", s.handleEmbeddings)
 	register(http.MethodGet, "/multimodal-embeddings", s.handleEmbeddings)
 
-	// Quota-sharing admin surface (OmniRoute /api/quota/...). These are the
-	// management routes, not key-scoped /v1 routes, so they keep OmniRoute's
+	// Quota-sharing admin surface (upstream /api/quota/...). These are the
+	// management routes, not key-scoped /v1 routes, so they keep upstream's
 	// exact paths.
 	s.mux.Method(http.MethodGet, "/api/quota/pools", http.HandlerFunc(s.handleQuotaPools))
 	s.mux.Method(http.MethodPost, "/api/quota/pools", http.HandlerFunc(s.handleQuotaPools))

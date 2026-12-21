@@ -8,7 +8,7 @@ import (
 func TestAllEntriesAreUniqueAndWellFormed(t *testing.T) {
 	all := All()
 	if len(all) < 300 {
-		t.Fatalf("expected the full OmniRoute provider catalog, got %d entries", len(all))
+		t.Fatalf("expected the full upstream provider catalog, got %d entries", len(all))
 	}
 
 	seen := make(map[string]bool, len(all))
@@ -38,7 +38,7 @@ func TestAllEntriesAreUniqueAndWellFormed(t *testing.T) {
 		// entry has no usable HTTP endpoint (vertex) or its OCR resource
 		// endpoint is supplied by the caller (Azure DI, Vertex DeepSeek OCR).
 		familyExecutable := e.MusicSupported() || e.OCRSupported() || e.UpscaleSupported()
-		// needs_base rows have no fixed endpoint in OmniRoute either: the
+		// needs_base rows have no fixed endpoint in upstream either: the
 		// caller supplies the resource/deployment URL at configuration time.
 		if !hasHTTP && !native && !familyExecutable && !e.NeedsBaseURL {
 			t.Errorf("compatible provider %q has non-HTTP base URL %q", e.ID, e.BaseURL)
@@ -309,7 +309,7 @@ func TestAPIBaseURLHealsMarketingHomepages(t *testing.T) {
 }
 
 func TestOpenAICompatibleGatewayRowsAreExecutable(t *testing.T) {
-	// These are the providers OmniRoute serves through its default
+	// These are the providers upstream serves through its default
 	// OpenAI-compatible executor. Each one must be executable with the same
 	// base URL / auth / path quirk, or state that its endpoint is caller-supplied.
 	wantBase := map[string]string{
@@ -378,7 +378,7 @@ func TestOpenAICompatibleGatewayRowsAreExecutable(t *testing.T) {
 	}
 }
 
-// OAuth rows that OmniRoute executes on an ordinary HTTP wire are executable
+// OAuth rows that upstream executes on an ordinary HTTP wire are executable
 // here too: Kimi Code on Anthropic Messages, GitLab Duo on the Code Suggestions
 // endpoint, and the v0 web session on its cookie-authenticated chat POST.
 func TestOAuthAndWebRowsExecuteOnDeclaredWires(t *testing.T) {
@@ -428,23 +428,23 @@ func TestBedrockChatRowIsExecutable(t *testing.T) {
 	}
 }
 
-func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
+func TestCatalogReachesParityThreshold(t *testing.T) {
 	entries, executable := 0, 0
-	for _, e := range OmniRouteRegistry {
+	for _, e := range ProviderRegistry {
 		entries++
 		if e.Compatible {
 			executable++
 		}
 	}
 	if entries != 424 {
-		t.Errorf("OmniRoute registry has %d rows, want 424", entries)
+		t.Errorf("upstream registry has %d rows, want 424", entries)
 	}
 	if executable < 423 {
-		t.Errorf("only %d of %d OmniRoute rows are executable, want at least 423", executable, entries)
+		t.Errorf("only %d of %d upstream rows are executable, want at least 423", executable, entries)
 	}
 
 	// TypeSafe is decisions-only, but it is executable: /v1/systemone forwards
-	// its native wire, exactly as OmniRoute's decisions route does.
+	// its native wire, exactly as upstream's decisions route does.
 	if e := FindEntry("typesafe"); e == nil || !e.Compatible || !e.Supported() {
 		t.Errorf("typesafe must execute through /v1/systemone, got %+v", e)
 	} else {
@@ -465,12 +465,12 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 		t.Errorf("subq wire = type %q base %q auth %q", e.Type, e.BaseURL, e.AuthHeader)
 	}
 
-	// Registry header maps travel with every request (OmniRoute sends them on
+	// Registry header maps travel with every request (upstream sends them on
 	// the default executor): funding selectors, editor tags, product tags.
 	headers := map[string]map[string]string{
 		"meldport":     {"X-Meldport-Funding": "promo"},
-		"kilocode":     {"X-KILOCODE-EDITORNAME": "OmniRoute"},
-		"megabrain":    {"X-KILOCODE-EDITORNAME": "OmniRoute", "X-KILOCODE-FEATURE": "omniroute"},
+		"kilocode":     {"X-KILOCODE-EDITORNAME": "GoRoute"},
+		"megabrain":    {"X-KILOCODE-EDITORNAME": "GoRoute", "X-KILOCODE-FEATURE": "goroute"},
 		"openrouter":   {"HTTP-Referer": "https://endpoint-proxy.local", "X-Title": "Endpoint Proxy"},
 		"codebuddy-cn": {"X-Product": "SaaS", "User-Agent": "CLI/2.108.1 CodeBuddy/2.108.1"},
 	}
@@ -488,16 +488,16 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 	}
 
 	// One rejection remains: Google Flow needs a headed-browser reCAPTCHA
-	// session (OmniRoute probed the wire and disabled the executor, #10285),
+	// session (upstream probed the wire and disabled the executor, #10285),
 	// which is a transport barrier rather than an unfinished port.
 	var rejected []string
-	for _, e := range OmniRouteRegistry {
+	for _, e := range ProviderRegistry {
 		if e.Compatible {
 			continue
 		}
 		rejected = append(rejected, e.ID)
 		if e.ID == "googleflow" {
-			// The rejection must cite OmniRoute's own evidence, not an assertion.
+			// The rejection must cite upstream's own evidence, not an assertion.
 			for _, evidence := range []string{"browser", "googleFlowHandler.ts", "videoRegistry.ts", "10285"} {
 				if !strings.Contains(strings.ToLower(e.UnsupportedReason), strings.ToLower(evidence)) {
 					t.Errorf("googleflow reason must cite %q, got %q", evidence, e.UnsupportedReason)
@@ -511,7 +511,7 @@ func TestCatalogReachesOmniRouteParityThreshold(t *testing.T) {
 		t.Errorf("remaining rejections = %v, want only googleflow", rejected)
 	}
 	// Every remaining rejection must name the actual transport barrier.
-	for _, e := range OmniRouteRegistry {
+	for _, e := range ProviderRegistry {
 		if e.Compatible {
 			continue
 		}
@@ -528,5 +528,22 @@ func TestSearchDeduplicates(t *testing.T) {
 			t.Fatalf("Search returned duplicate ID %q", e.ID)
 		}
 		seen[e.ID] = true
+	}
+}
+
+func TestAPIKeyEntriesRequireAPIKeyCredential(t *testing.T) {
+	for _, e := range ProviderRegistry {
+		if e.ID == "aihorde" {
+			continue
+		}
+		if e.AuthType == "apikey" && e.Credential == "none" {
+			t.Errorf("provider %q has auth_type=apikey but credential=none", e.ID)
+		}
+		if strings.Contains(strings.ToLower(e.Description), "omniroute") {
+			t.Errorf("provider %q description leaks omniroute branding: %q", e.ID, e.Description)
+		}
+		if strings.Contains(strings.ToLower(e.Website), "omniroute") {
+			t.Errorf("provider %q website leaks omniroute tag: %q", e.ID, e.Website)
+		}
 	}
 }

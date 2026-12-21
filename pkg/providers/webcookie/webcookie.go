@@ -1,5 +1,5 @@
 // Package webcookie implements the browser-session (web-cookie) provider
-// family. OmniRoute reaches these providers through their private web APIs
+// family. upstream reaches these providers through their private web APIs
 // using a session cookie or bearer token captured from the browser. This
 // adapter speaks that wire path generically: it posts the requested messages
 // to the registry-declared endpoint with the user's credential, forwards the

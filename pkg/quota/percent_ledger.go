@@ -12,7 +12,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// PercentLedgerStore persists OmniRoute's percent attribution books
+// PercentLedgerStore persists upstream's percent attribution books
 // (src/lib/quota/percentLedger.ts) keyed by (pool, connection, window), plus
 // the per-key routed-token counters those books attribute against.
 type PercentLedgerStore struct {

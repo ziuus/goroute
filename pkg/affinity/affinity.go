@@ -156,7 +156,7 @@ func (m *Manager) InvalidateAffinity(sessionKey, providerID string) {
 }
 
 // EvictAffinity evicts a session pin ONLY when it points to accountID (or if accountID is empty).
-// Matches OmniRoute parity (#6219: evictSessionAccountAffinityForConnection) so failovers
+// Matches upstream parity (#6219: evictSessionAccountAffinityForConnection) so failovers
 // do not remain pinned to an exhausted or rate-limited account.
 func (m *Manager) EvictAffinity(sessionKey, providerID, accountID string) bool {
 	if sessionKey == "" || providerID == "" {

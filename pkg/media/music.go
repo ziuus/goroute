@@ -418,7 +418,7 @@ func musicUdio(ctx context.Context, spec MusicSpec, cred string, req MusicReques
 	return &MusicResult{Created: time.Now().Unix(), Data: []MusicData{{B64JSON: b64, Format: "mp3"}}}, nil
 }
 
-// comfyWorkflow mirrors OmniRoute's Stable Audio / MusicGen workflow graph.
+// comfyWorkflow mirrors upstream's Stable Audio / MusicGen workflow graph.
 func comfyWorkflow(req MusicRequest) map[string]interface{} {
 	duration := req.Duration
 	if duration <= 0 {

@@ -1,5 +1,5 @@
 // Package moderation implements the /v1/moderations family. Endpoints come from
-// the catalog generated from OmniRoute's moderation registry, and the provider's
+// the catalog generated from upstream's moderation registry, and the provider's
 // verdict is relayed exactly as returned: GoRoute never fabricates a result.
 package moderation
 

@@ -394,7 +394,7 @@ func (s *Server) setupRoutes() {
 	// Jina Foundation passthroughs (POST /v1/classify, /v1/segment)
 	s.registerJinaRoutes()
 
-	// OmniRoute support surfaces (explain, self-service, files, agents, leases,
+	// upstream support surfaces (explain, self-service, files, agents, leases,
 	// registered keys, plugin manifest, Muse Code, auto-combo candidates).
 	s.registerOmniCompatRoutes()
 
@@ -1727,7 +1727,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		models = []providers.ModelInfo{}
 	}
 
-	// OmniRoute's unified catalog also advertises the decisions-only models of
+	// upstream's unified catalog also advertises the decisions-only models of
 	// an active connection (SubQ), tagged so chat pickers skip them.
 	data := make([]interface{}, 0, len(models)+1)
 	for _, model := range models {
@@ -1746,7 +1746,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Quota-shared keys additionally see their qtSd/<group>/<provider>/<model>
-	// virtual ids, as OmniRoute's /v1/models does for quota-exclusive keys.
+	// virtual ids, as upstream's /v1/models does for quota-exclusive keys.
 	if token := rawBearer(r); token != "" {
 		for i := range cfg.Keys {
 			key := &cfg.Keys[i]
@@ -1791,7 +1791,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	chatReq.Model = storage.ResolveModelAlias(chatReq.Model)
 	log.Printf("[GoRoute] Incoming /v1/chat/completions model=%s stream=%v messages=%d", chatReq.Model, chatReq.Stream, len(chatReq.Messages))
 
-	// Check idempotency cache if key provided (OmniRoute parity: Phase 9.2)
+	// Check idempotency cache if key provided (compat parity: Phase 9.2)
 	idempotencyKey := globalIdempotency.GetKey(r)
 	if idempotencyKey != "" && !chatReq.Stream {
 		if cached, ok := globalIdempotency.Lookup(idempotencyKey); ok {
@@ -1885,7 +1885,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if strings.EqualFold(chatReq.Model, "auto") || strings.EqualFold(chatReq.Model, "goroute/auto") {
 		// The "auto" pseudo-provider is GoRoute's own router choosing a
-		// configured provider, matching OmniRoute's zero-config entry.
+		// configured provider, matching upstream's zero-config entry.
 		body, isStream, statusCode, err = s.router.ExecuteAuto(ctx, &chatReq)
 	} else {
 		body, isStream, statusCode, err = s.router.Execute(ctx, &chatReq)
@@ -2732,7 +2732,7 @@ func (s *Server) handleSyncOmniRoute(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"status":  "ok",
 		"result":  res,
-		"message": "Successfully synchronized all accounts and combos from OmniRoute database",
+		"message": "Successfully synchronized all accounts and combos from local vault database",
 	})
 }
 
@@ -4397,7 +4397,7 @@ func (s *Server) Reload() error {
 			}
 			authHeader := "bearer"
 			apiKind := ""
-			// Registry headers (editor/product/funding selectors OmniRoute always
+			// Registry headers (editor/product/funding selectors upstream always
 			// sends) are defaults; the configured provider's headers win.
 			requestHeaders := map[string]string{}
 			if entry := catalog.FindEntry(pCfg.ID); entry != nil {

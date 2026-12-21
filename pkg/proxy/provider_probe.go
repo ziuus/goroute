@@ -19,7 +19,7 @@ import (
 
 // ─── provider account/model probes ───────────────────────────────────────────
 //
-// OmniRoute reads the account saturation signal per provider in
+// upstream reads the account saturation signal per provider in
 // src/lib/quota/saturationSignals.ts:
 //   - claude/anthropic → GET https://api.anthropic.com/api/oauth/usage, using
 //     quotas["session (5h)"].used and quotas["weekly (7d)"].used (percent used
@@ -35,7 +35,7 @@ import (
 //     same value getSaturation returns on a failed read
 //     (saturationSignals.ts:676-690).
 //
-// The synced model list is OmniRoute's per-connection /models discovery stored
+// The synced model list is upstream's per-connection /models discovery stored
 // in key_value/syncedAvailableModels (src/lib/db/models.ts:461-478), refreshed
 // on connection create and by the 6-hour sync cycle
 // (src/shared/services/modelSyncScheduler.ts:19, 283-330).
@@ -120,7 +120,7 @@ func probeString(record map[string]any, key string) string {
 }
 
 // probeProviderModels fetches the connection's live /models list, the input of
-// OmniRoute's syncedAvailableModels sync. An unsuccessful read returns an error
+// upstream's syncedAvailableModels sync. An unsuccessful read returns an error
 // so the caller keeps the previous snapshot.
 func (s *Server) probeProviderModels(connection, providerID string) ([]string, error) {
 	provider, _ := s.providerConfig(connection)
@@ -177,11 +177,11 @@ func (s *Server) probeProviderModels(connection, providerID string) ([]string, e
 }
 
 // probeProviderUsage reads the account's percent windows from the provider
-// endpoint OmniRoute probes for that provider.
+// endpoint upstream probes for that provider.
 func (s *Server) probeProviderUsage(connection, providerID string) (map[string]quota.ProviderWindow, string, error) {
 	provider, _ := s.providerConfig(connection)
 	if provider.APIKey == "" {
-		// No credential means the account read cannot authenticate; OmniRoute's
+		// No credential means the account read cannot authenticate; upstream's
 		// fetchers return 0 in that case and getSaturation fails open.
 		return nil, "", fmt.Errorf("no credential for %s", connection)
 	}
@@ -220,7 +220,7 @@ func (s *Server) probeProviderUsage(connection, providerID string) (map[string]q
 				ResetAt: probeString(entry, "resets_at"),
 			}
 		}
-		// OmniRoute treats the longer window as the weekly plan saturation for
+		// upstream treats the longer window as the weekly plan saturation for
 		// Claude (saturationSignals.ts:472-483).
 		if weekly, ok := windows["weekly"]; ok {
 			windows["monthly"] = weekly
@@ -270,7 +270,7 @@ func (s *Server) probeProviderUsage(connection, providerID string) (map[string]q
 		endpoint := provider.QuotaEndpoint
 		if len(endpoint) == 0 {
 			// Account-level quota endpoints can be configured per account in
-			// OmniRoute's providerSpecificData; mirror that by checking the
+			// upstream's providerSpecificData; mirror that by checking the
 			// matching account entry.
 			for _, account := range provider.Accounts {
 				if strings.EqualFold(account.ID, connection) && len(account.QuotaEndpoint) > 0 {
@@ -348,7 +348,7 @@ func (s *Server) ensureProviderUsage(connection, providerID string) {
 }
 
 // providerSaturation returns the account's current fraction for a plan window,
-// or false when no fresh reading exists (0 / unavailable in OmniRoute terms).
+// or false when no fresh reading exists (0 / unavailable in upstream terms).
 func (s *Server) providerSaturation(connection, providerID, window string) (quota.ProviderWindow, bool) {
 	if s.providerState == nil {
 		return quota.ProviderWindow{}, false
@@ -371,7 +371,7 @@ func (s *Server) providerSaturation(connection, providerID, window string) (quot
 
 // providerModels returns the connection's synced models when the snapshot is
 // fresh (30 days, syncedCatalogFreshness.ts), else the provider registry list
-// OmniRoute falls back to when nothing has been synced (quotaCombos.ts:97-107).
+// upstream falls back to when nothing has been synced (quotaCombos.ts:97-107).
 func (s *Server) providerModels(connection, providerID string) []string {
 	if s.providerState != nil {
 		if snapshot, ok := s.providerState.Get(connection); ok &&

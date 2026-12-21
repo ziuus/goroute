@@ -172,7 +172,7 @@ func TestConverseRequestIsSigV4SignedAndConverted(t *testing.T) {
 	}
 }
 
-// A plain Bedrock API key is a bearer credential, matching OmniRoute's
+// A plain Bedrock API key is a bearer credential, matching upstream's
 // httpBearerAuth preference, and must not produce SigV4 headers.
 func TestAPIKeyUsesBearerAuth(t *testing.T) {
 	var gotAuth, gotAMZ string
@@ -301,7 +301,7 @@ func appendHeader(target []byte, name, value string) []byte {
 }
 
 // The control plane listing is signed with SigV4 and merges foundation models
-// with system inference profiles, as OmniRoute's model list does.
+// with system inference profiles, as upstream's model list does.
 func TestModelsDiscoversFoundationModelsAndInferenceProfiles(t *testing.T) {
 	var gotAuth string
 	var paths []string

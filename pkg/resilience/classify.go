@@ -38,7 +38,7 @@ var (
 	timeoutRegex = regexp.MustCompile(`(?i)(timeout|timed out|etimedout|context deadline exceeded)`)
 )
 
-// ClassifyFailure implements OmniRoute failureClassification.ts
+// ClassifyFailure implements upstream failureClassification.ts
 func ClassifyFailure(providerID string, statusCode int, message string, retryAfterSec int) ProviderFailure {
 	msg := strings.TrimSpace(message)
 	lower := strings.ToLower(msg)

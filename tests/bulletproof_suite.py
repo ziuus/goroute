@@ -323,7 +323,7 @@ def run_suite():
         status, _, body = post_json("/mcp/tools", {"name": tool_name, "arguments": {}})
         rep.assert_true(f"Execute MCP tool {tool_name} 200", status == 200)
 
-    print("\n--- 5b. Advanced OmniRoute Parity Subsystems (15 Tests) ---")
+    print("\n--- 5b. Advanced Compat Subsystems (15 Tests) ---")
     # A2A agent card
     status, _, body = get_json("/.well-known/agent.json")
     rep.assert_true("GET /.well-known/agent.json 200", status == 200)

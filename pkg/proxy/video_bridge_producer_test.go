@@ -32,9 +32,9 @@ func jpegFrameDataURI(t *testing.T, width, height int) string {
 
 func videoBridgeHeaders(srv *Server) map[string]string {
 	return map[string]string{
-		"x-omniroute-peer-locality":          "loopback",
-		"x-omniroute-video-bridge-broker":    srv.VideoBridgeBrokerToken(),
-		"x-omniroute-video-bridge-principal": "principal_1",
+		"x-goroute-peer-locality":          "loopback",
+		"x-goroute-video-bridge-broker":    srv.VideoBridgeBrokerToken(),
+		"x-goroute-video-bridge-principal": "principal_1",
 		"Content-Type":                       "application/json",
 	}
 }
@@ -45,7 +45,7 @@ func drilldownBody(sessionID, videoRef string, duration float64, frames string) 
 		strings.Repeat("a", 64), strconv.FormatFloat(duration, 'f', -1, 64), sessionID, videoRef, frames)
 }
 
-// The only HTTP producer of drill-down records OmniRoute exposes is
+// The only HTTP producer of drill-down records upstream exposes is
 // POST /api/modality-bridge/video/drilldown, guarded by loopback locality plus
 // the process broker token. This covers auth, validation, the 201 create, the
 // windowed/paged read and the session delete.
@@ -72,7 +72,7 @@ func TestVideoBridgeDrilldownProducerParity(t *testing.T) {
 	for key, value := range headers {
 		wrongToken[key] = value
 	}
-	wrongToken["x-omniroute-video-bridge-broker"] = "wrong"
+	wrongToken["x-goroute-video-bridge-broker"] = "wrong"
 	if status, _ := compatDo(t, http.MethodPost, path, strings.NewReader(body), wrongToken); status != http.StatusForbidden {
 		t.Errorf("bad token = %d", status)
 	}
@@ -80,7 +80,7 @@ func TestVideoBridgeDrilldownProducerParity(t *testing.T) {
 	for key, value := range headers {
 		noPrincipal[key] = value
 	}
-	delete(noPrincipal, "x-omniroute-video-bridge-principal")
+	delete(noPrincipal, "x-goroute-video-bridge-principal")
 	if status, _ := compatDo(t, http.MethodPost, path, strings.NewReader(body), noPrincipal); status != http.StatusForbidden {
 		t.Errorf("no principal = %d", status)
 	}
@@ -102,9 +102,9 @@ func TestVideoBridgeDrilldownProducerParity(t *testing.T) {
 		}
 	}
 	if status, _ := compatDo(t, http.MethodPost, path, strings.NewReader(`{}`),
-		map[string]string{"x-omniroute-peer-locality": "loopback",
-			"x-omniroute-video-bridge-broker":    srv.VideoBridgeBrokerToken(),
-			"x-omniroute-video-bridge-principal": "principal_1"}); status != http.StatusBadRequest {
+		map[string]string{"x-goroute-peer-locality": "loopback",
+			"x-goroute-video-bridge-broker":    srv.VideoBridgeBrokerToken(),
+			"x-goroute-video-bridge-principal": "principal_1"}); status != http.StatusBadRequest {
 		t.Errorf("wrong content type = %d", status)
 	}
 	// The declared-length ceiling is 413 before any read.
@@ -199,7 +199,7 @@ func TestVideoBridgeDrilldownProducerParity(t *testing.T) {
 	for key, value := range headers {
 		otherPrincipal[key] = value
 	}
-	otherPrincipal["x-omniroute-video-bridge-principal"] = "principal_2"
+	otherPrincipal["x-goroute-video-bridge-principal"] = "principal_2"
 	if status, _ := compatDo(t, http.MethodGet, read, nil, otherPrincipal); status != http.StatusNotFound {
 		t.Errorf("foreign principal read = %d", status)
 	}
@@ -217,7 +217,7 @@ func TestVideoBridgeDrilldownProducerParity(t *testing.T) {
 	}
 
 	// The consumer route keeps its own handle contract: producer records are
-	// not consumer handles (OmniRoute keeps the two caches separate).
+	// not consumer handles (upstream keeps the two caches separate).
 	if status, _ := compatDo(t, http.MethodGet, ts.URL+"/v1/video-bridge/drilldown?handle=v1."+strings.Repeat("A", 43), nil, selfAuth); status != http.StatusNotFound && status != http.StatusForbidden {
 		t.Errorf("consumer unknown handle = %d", status)
 	}

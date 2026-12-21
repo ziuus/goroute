@@ -13,7 +13,7 @@ import (
 	"github.com/ziuus/goroute/pkg/storage"
 )
 
-func TestExtendedOmniRouteParitySubsystems(t *testing.T) {
+func TestExtendedParitySubsystems(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test_parity.db")
 	store, err := storage.InitDB(dbPath)

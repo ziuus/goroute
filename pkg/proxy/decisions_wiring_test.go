@@ -78,7 +78,7 @@ func TestDecisionsRouteValidation(t *testing.T) {
 		t.Errorf("unknown model: status = %d body = %s", status, body)
 	}
 
-	// No openai connection means no credentials, exactly as OmniRoute reports it.
+	// No openai connection means no credentials, exactly as upstream reports it.
 	bare := newReloadedServer(t, "providers: []\n")
 	status, body = postJSON(t, bare.URL+"/v1/decisions",
 		`{"model":"gpt-6-luna","input":"q","questions":[{"type":"predicate","instructions":"x"}]}`)

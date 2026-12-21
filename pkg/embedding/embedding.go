@@ -1,5 +1,5 @@
 // Package embedding implements the /v1/embeddings family. Endpoints and wire
-// protocols come from the catalog generated from OmniRoute's embedding registry.
+// protocols come from the catalog generated from upstream's embedding registry.
 //
 // OpenAI-compatible upstreams receive the caller's body unchanged and their
 // reply is relayed verbatim. Providers with a different wire protocol (Cohere

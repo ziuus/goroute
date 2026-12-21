@@ -69,7 +69,7 @@ func TestConfiguredAzureOpenAIProviderUsesDeploymentPath(t *testing.T) {
 	}
 }
 
-// Registry-declared headers travel with the request the way OmniRoute's
+// Registry-declared headers travel with the request the way upstream's
 // default executor sends them; a header set on the configured provider wins.
 func TestConfiguredProviderSendsRegistryHeaders(t *testing.T) {
 	var kiloEditor, meldFunding string
@@ -94,7 +94,7 @@ func TestConfiguredProviderSendsRegistryHeaders(t *testing.T) {
 		`{"model":"kilo-model"}`); status != http.StatusOK {
 		t.Fatalf("kilocode status = %d body = %s", status, body)
 	}
-	if kiloEditor != "OmniRoute" {
+	if kiloEditor != "GoRoute" {
 		t.Errorf("X-KILOCODE-EDITORNAME = %q, want the registry value", kiloEditor)
 	}
 	if status, body := postJSON(t, ts.URL+"/api/providers/meldport/test-model",
@@ -273,7 +273,7 @@ func TestBedrockProviderSignsSigV4Credential(t *testing.T) {
 }
 
 // model:"auto" is GoRoute's own router picking a configured provider, the
-// semantics OmniRoute's zero-config entry exposes.
+// semantics upstream's zero-config entry exposes.
 func TestAutoModelRoutesToConfiguredProvider(t *testing.T) {
 	var hits int
 	var gotModel string
@@ -297,7 +297,7 @@ func TestAutoModelRoutesToConfiguredProvider(t *testing.T) {
 }
 
 // /v1/web/fetch dispatches a named registry provider onto its own wire and
-// returns OmniRoute's success envelope.
+// returns upstream's success envelope.
 func TestWebFetchRoutesToRegistryProvider(t *testing.T) {
 	var gotAuth, gotFormat string
 	fetchStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

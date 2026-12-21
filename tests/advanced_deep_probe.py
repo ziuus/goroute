@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 GoRoute Advanced Deep Probe & Comprehensive Stress Test Suite
-Probes all ported OmniRoute subsystems, Ollama emulation, VS Code path tokens,
+Probes all ported gateway subsystems, Ollama emulation, VS Code path tokens,
 Domain budgets, Chaos engine, RTK filters, Webhook validation, and Multi-Turn LLM routing.
 """
 
