@@ -100,6 +100,7 @@ func TestQuotaConsumptionLedgerProxyRestartAndCombos(t *testing.T) {
 	// Restart: a fresh server over the same config/store paths reloads pools,
 	// the manual plan and the ledger, and keeps reporting the same numbers.
 	restarted := NewServer(router.NewRouter(), quota.NewLimiter(), false)
+	t.Cleanup(restarted.Close)
 	restarted.SetConfigPaths(srv.cfgPath, srv.storePath)
 	if err := restarted.Reload(); err != nil {
 		t.Fatalf("restart reload: %v", err)

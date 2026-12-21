@@ -210,6 +210,7 @@ func TestProviderStatePercentWindowsUsageAndPreview(t *testing.T) {
 
 	// A fresh server over the same paths reads the persisted provider snapshot.
 	restarted := NewServer(router.NewRouter(), quota.NewLimiter(), false)
+	t.Cleanup(restarted.Close)
 	restarted.SetConfigPaths(srv.cfgPath, srv.storePath)
 	if err := restarted.Reload(); err != nil {
 		t.Fatalf("restart reload: %v", err)
@@ -238,6 +239,7 @@ func TestProviderStateSnapshotPersistsAcrossRestart(t *testing.T) {
 	server.Close()
 
 	restarted := NewServer(router.NewRouter(), quota.NewLimiter(), false)
+	t.Cleanup(restarted.Close)
 	restarted.SetConfigPaths(srv.cfgPath, srv.storePath)
 	if err := restarted.Reload(); err != nil {
 		t.Fatalf("restart reload: %v", err)
