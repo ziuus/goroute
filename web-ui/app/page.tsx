@@ -67,6 +67,7 @@ import {
   CheckSquare,
   Square
 } from 'lucide-react';
+import QuickStart from './QuickStart';
 
 interface Account {
   id: string;
@@ -560,6 +561,41 @@ wire_api = "responses"`;
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(''), 3500);
+  };
+
+  const handleCopyText = (text: string, label: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(
+        () => showToast(`${label} copied`),
+        () => showToast(`Could not copy ${label}`)
+      );
+    } else {
+      showToast(`Copy ${label}: ${text}`);
+    }
+  };
+
+  const localEndpoint =
+    typeof window !== 'undefined' && window.location.origin.startsWith('http')
+      ? `${window.location.origin}/v1`
+      : 'http://127.0.0.1:8128/v1';
+
+  const tabLabels: Record<typeof activeTab, string> = {
+    overview: 'Home',
+    providers: 'Providers',
+    'connect-wizard': 'Add Provider',
+    combos: 'Fallbacks',
+    catalog: 'Models',
+    quota: 'Usage',
+    traffic: 'Logs',
+    fleet: 'Connect Apps',
+    settings: 'Settings',
+    playground: 'Playground',
+  };
+
+  const matchesSidebar = (label: string, keywords = '') => {
+    const q = sidebarSearch.trim().toLowerCase();
+    if (!q) return true;
+    return label.toLowerCase().includes(q) || keywords.toLowerCase().includes(q);
   };
 
   const fetchAllData = async () => {
@@ -1274,11 +1310,11 @@ wire_api = "responses"`;
   }, [cleanQuery, filteredProviders, filteredCombos, filteredCatalog, filteredCliAgents, filteredTrafficLogs]);
 
   return (
-    <div className={`min-h-screen ${darkMode ? 'dark bg-[#0B0F17] text-slate-100' : 'bg-slate-50 text-slate-900'} transition-colors`}>
+    <div className={`min-h-screen ${darkMode ? 'dark bg-[#0B0F17] text-slate-100' : 'bg-[#FAF9F6] text-[#14171F]'} transition-colors`}>
       
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-slate-900 shadow-xl dark:border-slate-800 dark:bg-slate-900 dark:text-white">
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-xl border border-[#E7E4DC] bg-[#FEFDFB] px-4 py-3 text-xs font-semibold text-[#14171F] shadow-xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
           <span className="h-2 w-2 rounded-full bg-rose-500 animate-ping" />
           <span>{toastMsg}</span>
         </div>
@@ -1287,7 +1323,7 @@ wire_api = "responses"`;
       {/* Two-Column Layout Shell */}
       <div className="flex min-h-screen">
         {/* Left Collapsible Sidebar */}
-        <aside className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0D1117] transition-all duration-300 ${
+        <aside className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-[#E7E4DC] bg-[#FEFDFB] dark:border-slate-800 dark:bg-[#0D1117] transition-all duration-300 ${
           sidebarCollapsed ? 'w-16' : 'w-64'
         }`}>
           {/* Header */}
@@ -1331,14 +1367,15 @@ wire_api = "responses"`;
 
           {/* Navigation Groups */}
           <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4 custom-scrollbar">
-            {/* CORE GATEWAY */}
+            {/* GET STARTED */}
             <div>
               {!sidebarCollapsed && (
                 <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  Core Gateway
+                  Main
                 </div>
               )}
               <div className="space-y-0.5">
+                {matchesSidebar('Home', 'dashboard overview start') && (
                 <button
                   type="button"
                   onClick={() => { setSelectedProviderStudio(null); setActiveTab('overview'); }}
@@ -1347,31 +1384,14 @@ wire_api = "responses"`;
                       ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
                   } ${sidebarCollapsed ? 'justify-center' : ''}`}
-                  title="System Dashboard"
+                  title="Home"
                 >
                   <Activity className="h-4 w-4 shrink-0 text-rose-500" />
-                  {!sidebarCollapsed && <span>Dashboard</span>}
+                  {!sidebarCollapsed && <span>Home</span>}
                 </button>
+                )}
 
-                <button
-                  type="button"
-                  onClick={() => { setSelectedProviderStudio(null); setActiveTab('combos'); }}
-                  className={`flex w-full items-center justify-between rounded-lg p-2 text-xs font-semibold transition ${
-                    activeTab === 'combos'
-                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
-                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
-                  } ${sidebarCollapsed ? 'justify-center' : ''}`}
-                  title="Routing Cascades"
-                >
-                  <div className="flex items-center gap-2.5 overflow-hidden">
-                    <Layers className="h-4 w-4 shrink-0 text-purple-500" />
-                    {!sidebarCollapsed && <span>Routing Cascades</span>}
-                  </div>
-                  {!sidebarCollapsed && (
-                    <span className="font-mono text-[10px] text-slate-400">{combos.length}</span>
-                  )}
-                </button>
-
+                {matchesSidebar('Providers', 'upstream pools keys accounts api oauth') && (
                 <button
                   type="button"
                   onClick={() => { setSelectedProviderStudio(null); setActiveTab('providers'); }}
@@ -1380,82 +1400,40 @@ wire_api = "responses"`;
                       ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
                   } ${sidebarCollapsed ? 'justify-center' : ''}`}
-                  title="Upstream Pools"
+                  title="Providers"
                 >
                   <div className="flex items-center gap-2.5 overflow-hidden">
                     <Server className="h-4 w-4 shrink-0 text-indigo-500" />
-                    {!sidebarCollapsed && <span>Upstream Pools</span>}
+                    {!sidebarCollapsed && <span>Providers</span>}
                   </div>
                   {!sidebarCollapsed && (
                     <span className="font-mono text-[10px] text-slate-400">{providers.length}</span>
                   )}
                 </button>
+                )}
 
+                {matchesSidebar('Fallbacks', 'combos routing cascades groups') && (
                 <button
                   type="button"
-                  onClick={() => { setSelectedProviderStudio(null); setActiveTab('quota'); }}
+                  onClick={() => { setSelectedProviderStudio(null); setActiveTab('combos'); }}
                   className={`flex w-full items-center justify-between rounded-lg p-2 text-xs font-semibold transition ${
-                    activeTab === 'quota'
+                    activeTab === 'combos'
                       ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
                   } ${sidebarCollapsed ? 'justify-center' : ''}`}
-                  title="Quota Health"
+                  title="Fallbacks & Combos"
                 >
                   <div className="flex items-center gap-2.5 overflow-hidden">
-                    <Flame className="h-4 w-4 shrink-0 text-amber-500" />
-                    {!sidebarCollapsed && <span>Quota Health</span>}
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* AGENTS & TRAFFIC */}
-            <div>
-              {!sidebarCollapsed && (
-                <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  <span>Agents & Traffic</span>
-                  <Terminal className="h-2.5 w-2.5 text-cyan-500" />
-                </div>
-              )}
-              <div className="space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() => { setSelectedProviderStudio(null); setActiveTab('fleet'); }}
-                  className={`flex w-full items-center justify-between rounded-lg p-2 text-xs font-semibold transition ${
-                    activeTab === 'fleet'
-                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
-                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
-                  } ${sidebarCollapsed ? 'justify-center' : ''}`}
-                  title="Agent Fleet"
-                >
-                  <div className="flex items-center gap-2.5 overflow-hidden">
-                    <Terminal className="h-4 w-4 shrink-0 text-emerald-400" />
-                    {!sidebarCollapsed && <span>Agent Fleet</span>}
+                    <Layers className="h-4 w-4 shrink-0 text-purple-500" />
+                    {!sidebarCollapsed && <span>Fallbacks</span>}
                   </div>
                   {!sidebarCollapsed && (
-                    <span className="font-mono text-[10px] text-slate-400">{cliAgents.filter(a => a.detected).length}</span>
+                    <span className="font-mono text-[10px] text-slate-400">{combos.length}</span>
                   )}
                 </button>
+                )}
 
-                <button
-                  type="button"
-                  onClick={() => { setSelectedProviderStudio(null); setActiveTab('traffic'); }}
-                  className={`flex w-full items-center justify-between rounded-lg p-2 text-xs font-semibold transition ${
-                    activeTab === 'traffic'
-                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
-                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
-                  } ${sidebarCollapsed ? 'justify-center' : ''}`}
-                  title="Traffic Inspector"
-                >
-                  <div className="flex items-center gap-2.5 overflow-hidden">
-                    <Clock className="h-4 w-4 shrink-0 text-sky-400" />
-                    {!sidebarCollapsed && <span>Traffic Inspector</span>}
-                  </div>
-                  {!sidebarCollapsed && (
-                    <span className="font-mono text-[10px] text-slate-400">{trafficLogs.length}</span>
-                  )}
-                </button>
-
+                {matchesSidebar('Playground', 'test chat prompt try') && (
                 <button
                   type="button"
                   onClick={() => { setSelectedProviderStudio(null); setActiveTab('playground'); }}
@@ -1469,18 +1447,91 @@ wire_api = "responses"`;
                   <Play className="h-4 w-4 shrink-0 text-rose-400" />
                   {!sidebarCollapsed && <span>Playground</span>}
                 </button>
+                )}
               </div>
             </div>
 
-            {/* PLATFORM */}
+            {/* APPS & ACTIVITY */}
             <div>
               {!sidebarCollapsed && (
                 <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  <span>Platform</span>
+                  <span>Apps & Activity</span>
+                  <Terminal className="h-2.5 w-2.5 text-cyan-500" />
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {matchesSidebar('Connect Apps', 'cli agents fleet claude cursor codex cline') && (
+                <button
+                  type="button"
+                  onClick={() => { setSelectedProviderStudio(null); setActiveTab('fleet'); }}
+                  className={`flex w-full items-center justify-between rounded-lg p-2 text-xs font-semibold transition ${
+                    activeTab === 'fleet'
+                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
+                  } ${sidebarCollapsed ? 'justify-center' : ''}`}
+                  title="Connect Apps"
+                >
+                  <div className="flex items-center gap-2.5 overflow-hidden">
+                    <Terminal className="h-4 w-4 shrink-0 text-emerald-500" />
+                    {!sidebarCollapsed && <span>Connect Apps</span>}
+                  </div>
+                  {!sidebarCollapsed && (
+                    <span className="font-mono text-[10px] text-slate-400">{cliAgents.filter(a => a.detected).length}</span>
+                  )}
+                </button>
+                )}
+
+                {matchesSidebar('Usage', 'quota health limits budget') && (
+                <button
+                  type="button"
+                  onClick={() => { setSelectedProviderStudio(null); setActiveTab('quota'); }}
+                  className={`flex w-full items-center justify-between rounded-lg p-2 text-xs font-semibold transition ${
+                    activeTab === 'quota'
+                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
+                  } ${sidebarCollapsed ? 'justify-center' : ''}`}
+                  title="Usage & Limits"
+                >
+                  <div className="flex items-center gap-2.5 overflow-hidden">
+                    <Flame className="h-4 w-4 shrink-0 text-amber-500" />
+                    {!sidebarCollapsed && <span>Usage</span>}
+                  </div>
+                </button>
+                )}
+
+                {matchesSidebar('Logs', 'traffic inspector requests history') && (
+                <button
+                  type="button"
+                  onClick={() => { setSelectedProviderStudio(null); setActiveTab('traffic'); }}
+                  className={`flex w-full items-center justify-between rounded-lg p-2 text-xs font-semibold transition ${
+                    activeTab === 'traffic'
+                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
+                  } ${sidebarCollapsed ? 'justify-center' : ''}`}
+                  title="Logs"
+                >
+                  <div className="flex items-center gap-2.5 overflow-hidden">
+                    <Clock className="h-4 w-4 shrink-0 text-sky-500" />
+                    {!sidebarCollapsed && <span>Logs</span>}
+                  </div>
+                  {!sidebarCollapsed && (
+                    <span className="font-mono text-[10px] text-slate-400">{trafficLogs.length}</span>
+                  )}
+                </button>
+                )}
+              </div>
+            </div>
+
+            {/* MORE */}
+            <div>
+              {!sidebarCollapsed && (
+                <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <span>More</span>
                   <Settings className="h-2.5 w-2.5 text-slate-400" />
                 </div>
               )}
               <div className="space-y-0.5">
+                {matchesSidebar('Models', 'catalog intelligence list') && (
                 <button
                   type="button"
                   onClick={() => { setSelectedProviderStudio(null); setActiveTab('catalog'); }}
@@ -1489,17 +1540,19 @@ wire_api = "responses"`;
                       ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
                   } ${sidebarCollapsed ? 'justify-center' : ''}`}
-                  title="Model Intelligence"
+                  title="Models"
                 >
                   <div className="flex items-center gap-2.5 overflow-hidden">
-                    <Cpu className="h-4 w-4 shrink-0 text-blue-400" />
-                    {!sidebarCollapsed && <span>Model Intelligence</span>}
+                    <Cpu className="h-4 w-4 shrink-0 text-blue-500" />
+                    {!sidebarCollapsed && <span>Models</span>}
                   </div>
                   {!sidebarCollapsed && (
                     <span className="font-mono text-[10px] text-slate-400">{catalog.length}</span>
                   )}
                 </button>
+                )}
 
+                {matchesSidebar('Settings', 'system sync vault backup aliases') && (
                 <button
                   type="button"
                   onClick={() => { setSelectedProviderStudio(null); setActiveTab('settings'); }}
@@ -1508,11 +1561,12 @@ wire_api = "responses"`;
                       ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
                   } ${sidebarCollapsed ? 'justify-center' : ''}`}
-                  title="Settings & Sync"
+                  title="Settings"
                 >
                   <Settings className="h-4 w-4 shrink-0 text-slate-400" />
-                  {!sidebarCollapsed && <span>System & Sync</span>}
+                  {!sidebarCollapsed && <span>Settings</span>}
                 </button>
+                )}
               </div>
             </div>
           </div>
@@ -1572,22 +1626,22 @@ wire_api = "responses"`;
           sidebarCollapsed ? 'pl-16' : 'pl-64'
         }`}>
           {/* Header */}
-          <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white/95 px-6 backdrop-blur-md dark:border-slate-800 dark:bg-[#0B0F17]/95">
+          <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#E7E4DC] bg-[#FEFDFB]/90 px-6 backdrop-blur-md dark:border-slate-800 dark:bg-[#0B0F17]/95">
             <div className="flex items-center gap-2 font-mono text-xs text-slate-500 dark:text-slate-400">
               <button
                 type="button"
                 onClick={() => { setSelectedProviderStudio(null); setActiveTab('overview'); }}
                 className="hover:text-slate-900 dark:hover:text-white transition"
               >
-                Dashboard
+                Home
               </button>
               <span>›</span>
               <button
                 type="button"
                 onClick={() => { setSelectedProviderStudio(null); }}
-                className="hover:text-slate-900 dark:hover:text-white transition uppercase font-semibold text-slate-900 dark:text-white"
+                className="hover:text-slate-900 dark:hover:text-white transition font-semibold text-slate-900 dark:text-white"
               >
-                {activeTab}
+                {tabLabels[activeTab]}
               </button>
               {selectedProviderStudio && (
                 <>
@@ -1600,17 +1654,19 @@ wire_api = "responses"`;
             </div>
 
             <div className="flex items-center gap-3">
-              {/* Minimal Live Status */}
-              <div className="hidden items-center gap-2.5 rounded-full border border-slate-200 bg-slate-100/70 px-3 py-1 font-mono text-[11px] text-slate-700 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-300 md:flex">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="font-semibold text-slate-900 dark:text-white">:8128</span>
-                </span>
-                <span>•</span>
-                <span><strong>&lt;1ms</strong> dispatch</span>
-                <span>•</span>
-                <span><strong>{gatewayMem}</strong> RSS</span>
-              </div>
+              {/* Copyable Live Endpoint Status */}
+              <button
+                type="button"
+                onClick={() => handleCopyText(localEndpoint, 'Endpoint URL')}
+                className="hidden items-center gap-2 rounded-full border border-[#E7E4DC] bg-[#F3F1EC] px-3 py-1 font-mono text-[11px] text-[#14171F] transition hover:border-rose-400 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-300 md:flex"
+                title="Copy API base URL"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="font-semibold">{localEndpoint.replace(/^https?:\/\//, '')}</span>
+                <Copy className="h-3 w-3 text-slate-400" />
+                <span className="text-slate-400">·</span>
+                <span>{gatewayMem || 'live'}</span>
+              </button>
 
               <button
                 onClick={toggleDarkMode}
@@ -1649,31 +1705,51 @@ wire_api = "responses"`;
 
         {/* TAB: OVERVIEW */}
         {activeTab === 'overview' && (
-          <div className="space-y-10">
-            {/* Hero Section */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-6 dark:border-slate-800">
+          <div className="space-y-6">
+            {/* Compact Friendly Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                  <span className="text-rose-600 dark:text-rose-400 font-bold">▪ 01</span>
-                  <span>/</span>
-                  <span>THE SYSTEM</span>
-                </div>
-                <h1 className="mt-2 text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  Ultra-low latency. <span className="text-rose-600 dark:text-rose-400">Minimal footprint.</span>
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+                  Your AI gateway, <span className="text-rose-600 dark:text-rose-400">one endpoint.</span>
                 </h1>
-                <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
-                  High-throughput universal AI gateway orchestrating local pools and remote models.
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Connect providers once, route every app through GoRoute, and automatically fall back if a limit hits.
                 </p>
               </div>
 
               <div className="flex items-center gap-2 text-xs">
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">Status:</span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Operational
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Running · {gatewayMem || 'live'}
                 </span>
               </div>
             </div>
+
+            {/* Guided 3-Step Quick Start + Copyable Endpoint */}
+            <QuickStart
+              endpoint={localEndpoint}
+              providersCount={providers.length}
+              configuredAppsCount={cliAgents.filter(a => a.configured).length}
+              trafficCount={trafficLogs.length}
+              sampleModel={
+                prioritizedCombos[0]?.name ||
+                (catalog[0]?.provider && catalog[0]?.model
+                  ? `${catalog[0].provider}/${catalog[0].model}`
+                  : catalog[0]?.id || 'auto')
+              }
+              onConnectProvider={() => {
+                setWizardStep(1);
+                setActiveTab('connect-wizard');
+              }}
+              onOpenApps={() => setActiveTab('fleet')}
+              onOpenPlayground={() => {
+                if (prioritizedCombos[0]?.name) {
+                  setPlaygroundModel(prioritizedCombos[0].name);
+                }
+                setActiveTab('playground');
+              }}
+              onCopy={handleCopyText}
+            />
 
             {/* Universal Search Results Banner (When Query Active) */}
             {cleanQuery && (
@@ -1785,88 +1861,115 @@ wire_api = "responses"`;
               </div>
             )}
 
-            {/* Editorial 4-Stat Strip */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="liquid-card p-6">
-                <div className="text-[10px] font-mono tracking-widest text-slate-500 dark:text-slate-400 uppercase font-semibold">
-                  01. / ROUTER DISPATCH
+            {/* Clickable 4-Stat Strip (real runtime counts) */}
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab('providers')}
+                className="liquid-card p-5 text-left"
+              >
+                <div className="text-[10px] font-mono tracking-wider text-slate-500 dark:text-slate-400 uppercase font-semibold">
+                  Providers
                 </div>
-                <div className="mt-3 flex items-baseline">
-                  <span className="text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">&lt; 0.9</span>
-                  <span className="ml-1 text-sm font-bold text-rose-600 dark:text-rose-400">ms</span>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="font-mono text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{providers.length}</span>
+                  <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">connected</span>
                 </div>
-                <div className="mt-2 text-xs font-semibold text-slate-900 dark:text-white">Sub-Millisecond</div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Purego C-ABI routing pipeline
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {providers.length > 0 ? providers.map(p => p.id).join(', ') : 'Click to add your first provider'}
                 </div>
-              </div>
+              </button>
 
-              <div className="liquid-card p-6">
-                <div className="text-[10px] font-mono tracking-widest text-slate-500 dark:text-slate-400 uppercase font-semibold">
-                  02. / MEMORY FOOTPRINT
+              <button
+                type="button"
+                onClick={() => setActiveTab('combos')}
+                className="liquid-card p-5 text-left"
+              >
+                <div className="text-[10px] font-mono tracking-wider text-slate-500 dark:text-slate-400 uppercase font-semibold">
+                  Fallbacks
                 </div>
-                <div className="mt-3 flex items-baseline">
-                  <span className="text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">{gatewayMem.replace(/[^0-9.]/g, '') || '4.5'}</span>
-                  <span className="ml-1 text-sm font-bold text-rose-600 dark:text-rose-400">MB</span>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="font-mono text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{combos.length}</span>
+                  <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">groups</span>
                 </div>
-                <div className="mt-2 text-xs font-semibold text-slate-900 dark:text-white">Near-Zero RSS</div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Compact daemon memory usage
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {combos.length > 0 ? 'Auto-switch on rate limits' : 'Create a fallback chain'}
                 </div>
-              </div>
+              </button>
 
-              <div className="liquid-card p-6">
-                <div className="text-[10px] font-mono tracking-widest text-slate-500 dark:text-slate-400 uppercase font-semibold">
-                  03. / UPSTREAM POOLS
+              <button
+                type="button"
+                onClick={() => setActiveTab('catalog')}
+                className="liquid-card p-5 text-left"
+              >
+                <div className="text-[10px] font-mono tracking-wider text-slate-500 dark:text-slate-400 uppercase font-semibold">
+                  Models
                 </div>
-                <div className="mt-3 flex items-baseline">
-                  <span className="text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">{providers.length}</span>
-                  <span className="ml-1 text-sm font-bold text-rose-600 dark:text-rose-400">Active</span>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="font-mono text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{catalog.length}</span>
+                  <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">ready</span>
                 </div>
-                <div className="mt-2 text-xs font-semibold text-slate-900 dark:text-white">Aggregated Accounts</div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {providers.map(p => p.id).join(', ') || 'Connected providers'}
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Browse & test available models
                 </div>
-              </div>
+              </button>
 
-              <div className="liquid-card p-6">
-                <div className="text-[10px] font-mono tracking-widest text-slate-500 dark:text-slate-400 uppercase font-semibold">
-                  04. / MODEL CATALOG
+              <button
+                type="button"
+                onClick={() => setActiveTab('traffic')}
+                className="liquid-card p-5 text-left"
+              >
+                <div className="text-[10px] font-mono tracking-wider text-slate-500 dark:text-slate-400 uppercase font-semibold">
+                  Recent Logs
                 </div>
-                <div className="mt-3 flex items-baseline">
-                  <span className="text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">{catalog.length}</span>
-                  <span className="ml-1 text-sm font-bold text-rose-600 dark:text-rose-400">Models</span>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="font-mono text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{trafficLogs.length}</span>
+                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">requests</span>
                 </div>
-                <div className="mt-2 text-xs font-semibold text-slate-900 dark:text-white">Live Capabilities</div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Auto-mapped model intelligence
+                <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  Memory: {gatewayMem || '—'}
                 </div>
-              </div>
+              </button>
             </div>
 
-            {/* Middle Section: Cascades & Host Fleet */}
+            {/* Middle Section: Fallbacks & Local Apps */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
               <div className="liquid-card col-span-2 p-6">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
                   <div>
-                    <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                      <span className="text-rose-600 dark:text-rose-400 font-bold">▪ 02</span>
-                      <span>/</span>
-                      <span>ROUTING CASCADES</span>
-                    </div>
-                    <h3 className="mt-1 text-sm font-bold text-slate-900 dark:text-white">Active Failover Cascades</h3>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Active Fallbacks</h3>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      Automatically switch to the next model when one hits a quota or error.
+                    </p>
                   </div>
                   <button
                     onClick={() => setActiveTab('combos')}
                     className="flex items-center gap-1 text-xs font-semibold text-rose-600 hover:underline dark:text-rose-400"
                   >
-                    <span>Combos Studio</span>
+                    <span>Manage Fallbacks</span>
                     <span>↗</span>
                   </button>
                 </div>
 
                 <div className="mt-4 space-y-3">
-                  {prioritizedCombos.slice(0, 5).map(c => (
+                  {prioritizedCombos.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-stone-50/70 p-6 text-center dark:border-slate-700 dark:bg-slate-800/30">
+                      <Layers className="mx-auto h-6 w-6 text-slate-400" />
+                      <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-200">No fallback groups yet</p>
+                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        Combine two or more models under one name so your apps keep running when a provider rate-limits.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('combos')}
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Create Fallback</span>
+                      </button>
+                    </div>
+                  ) : (
+                    prioritizedCombos.slice(0, 5).map(c => (
                     <div
                       key={c.name}
                       className="group flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-500/50 hover:bg-white hover:shadow-sm dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-850 dark:hover:border-rose-500/50"
@@ -1900,23 +2003,22 @@ wire_api = "responses"`;
                         <span className="font-mono text-[10px]">↗</span>
                       </button>
                     </div>
-                  ))}
+                  ))
+                  )}
                 </div>
               </div>
 
-              {/* Host AI Developer Tools */}
+              {/* Local Apps */}
               <div className="liquid-card p-6">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-slate-800">
                   <div>
-                    <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                      <span className="text-rose-600 dark:text-rose-400 font-bold">▪ 03</span>
-                      <span>/</span>
-                      <span>LOCAL AGENTS</span>
-                    </div>
-                    <h3 className="mt-1 text-sm font-bold text-slate-900 dark:text-white">Host AI Fleet</h3>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Detected Apps</h3>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      Route local coding tools with one click.
+                    </p>
                   </div>
                   <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                    {filteredCliAgents.filter(a => a.detected).length} Detected
+                    {filteredCliAgents.filter(a => a.detected).length} found
                   </span>
                 </div>
 
@@ -1954,7 +2056,7 @@ wire_api = "responses"`;
                     onClick={() => setActiveTab('fleet')}
                     className="mt-2 w-full rounded-lg border border-slate-200 bg-white py-2 text-center text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-rose-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-rose-400"
                   >
-                    View All 35 CLI Agents ↗
+                    See All Supported Apps ↗
                   </button>
                 </div>
               </div>
@@ -2374,7 +2476,9 @@ wire_api = "responses"`;
                   </h3>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     {(wizardTestResult?.status === 'ok' || wizardTestResult?.success)
-                      ? 'Successfully validated upstream credentials with ' + String(wizardTestResult?.latency_ms || 24) + 'ms latency.'
+                      ? (typeof wizardTestResult?.latency_ms === 'number' && wizardTestResult.latency_ms > 0
+                        ? `Successfully validated upstream credentials (${wizardTestResult.latency_ms}ms latency).`
+                        : 'Successfully validated upstream credentials.')
                       : wizardTestResult?.error || 'Failed to authenticate with upstream endpoint.'}
                   </p>
 
@@ -2393,7 +2497,7 @@ wire_api = "responses"`;
                     </div>
                   )}
 
-                  <div className="mt-6 flex items-center justify-center gap-3">
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                     <button
                       type="button"
                       onClick={() => setWizardStep(2)}
@@ -2418,11 +2522,49 @@ wire_api = "responses"`;
                           });
                           if (res.ok) {
                             await fetch(`/api/providers/${encodeURIComponent(addProvId)}/sync-models`, { method: 'POST' }).catch(() => {});
+                            showToast('Provider ' + addProvId + ' activated! Ready to test.');
+                            await fetchAllData();
+                            const firstModel = wizardTestResult?.models?.[0];
+                            if (firstModel) {
+                              setPlaygroundModel(`${addProvId}/${firstModel}`);
+                            }
+                            setActiveTab('playground');
+                          } else {
+                            const errBody = await res.json().catch(() => ({}));
+                            showToast('Activation failed: ' + (errBody.error || res.statusText));
+                          }
+                        } catch (e: any) {
+                          showToast('Error: ' + String(e.message));
+                        }
+                      }}
+                      className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/50"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>Save & Try in Playground</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await fetch('/api/providers/add', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              id: addProvId,
+                              type: selectedTemplate.type,
+                              base_url: addBaseUrl,
+                              api_key: addApiKey,
+                              refresh_token: addRefreshToken
+                            })
+                          });
+                          if (res.ok) {
+                            await fetch(`/api/providers/${encodeURIComponent(addProvId)}/sync-models`, { method: 'POST' }).catch(() => {});
                             showToast('Provider ' + addProvId + ' activated!');
                             await fetchAllData();
                             setActiveTab('providers');
                           } else {
-                            showToast('Activation failed');
+                            const errBody = await res.json().catch(() => ({}));
+                            showToast('Activation failed: ' + (errBody.error || res.statusText));
                           }
                         } catch (e: any) {
                           showToast('Error: ' + String(e.message));
@@ -2430,7 +2572,7 @@ wire_api = "responses"`;
                       }}
                       className="rounded-lg bg-rose-600 px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-700"
                     >
-                      Save & Complete
+                      Save & Done
                     </button>
                   </div>
                 </div>

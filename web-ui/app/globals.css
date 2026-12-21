@@ -10,15 +10,15 @@
 
 @layer base {
   :root {
-    --bg-base: #F8FAFC;
-    --bg-surface: #FFFFFF;
-    --bg-card: #FFFFFF;
-    --bg-hover: #F1F5F9;
-    --border-color: #E2E8F0;
-    --border-subtle: #F1F5F9;
-    --text-main: #0F172A;
-    --text-muted: #475569;
-    --text-dim: #94A3B8;
+    --bg-base: #FAF9F6;
+    --bg-surface: #FEFDFB;
+    --bg-card: #FEFDFB;
+    --bg-hover: #F3F1EC;
+    --border-color: #E7E4DC;
+    --border-subtle: #F0EDE6;
+    --text-main: #14171F;
+    --text-muted: #525866;
+    --text-dim: #8B909A;
     --accent: #E11D48;
     --accent-hover: #BE123C;
     --success: #16A34A;
