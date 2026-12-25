@@ -1085,6 +1085,13 @@ func NewComboCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
+			// The router defaults unknown strategies to failover. Reject an
+			// explicitly mistyped strategy before it can become persisted state.
+			switch strategy {
+			case "failover", "round_robin", "lowest_latency", "quota_weighted":
+			default:
+				return fmt.Errorf("invalid combo strategy %q: expected failover, round_robin, lowest_latency or quota_weighted", strategy)
+			}
 			defaultCfg, _ := defaultPaths()
 			cfg, err := config.LoadForEdit(defaultCfg)
 			if err != nil {
@@ -1131,7 +1138,7 @@ func NewComboCmd() *cobra.Command {
 		},
 	}
 
-	addCmd.Flags().StringVar(&strategy, "strategy", "failover", "Routing strategy (failover, round_robin)")
+	addCmd.Flags().StringVar(&strategy, "strategy", "failover", "Routing strategy (failover, round_robin, lowest_latency, quota_weighted)")
 	addCmd.Flags().StringVar(&targetsStr, "targets", "", "Comma-separated list of provider/model pairs")
 	_ = addCmd.MarkFlagRequired("targets")
 

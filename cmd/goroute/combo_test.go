@@ -83,3 +83,58 @@ func TestServeRejectsInvalidConfig(t *testing.T) {
 		t.Fatal("modified invalid config", err)
 	}
 }
+
+func TestComboStrategyValidationThroughRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	path := filepath.Join(home, ".goroute", "config.yaml")
+	add := func(name, strategy string) error {
+		cmd := NewRootCmd("test")
+		cmd.SetArgs([]string{"combo", "add", name, "--strategy", strategy, "--targets", "synthetic/model"})
+		return cmd.Execute()
+	}
+
+	// An invalid strategy must not create a configuration on a clean machine.
+	if err := add("new", "lowest-latency"); err == nil {
+		t.Errorf("accepted invalid strategy on a fresh configuration")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("invalid strategy unexpectedly created configuration: %v", err)
+	}
+
+	// All strategies actually implemented by router.orderTargets remain valid.
+	for _, strategy := range []string{"failover", "round_robin", "lowest_latency", "quota_weighted"} {
+		if err := add("frontier", strategy); err != nil {
+			t.Fatalf("rejected valid strategy %q: %v", strategy, err)
+		}
+		cfg, err := config.LoadForEdit(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for _, c := range cfg.Combos {
+			if c.Name == "frontier" {
+				got = c.Strategy
+			}
+		}
+		if got != strategy {
+			t.Fatalf("expected stored strategy %q, got %q", strategy, got)
+		}
+	}
+
+	// On update, reject typos and explicit empty values, preserving bytes.
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"round-robin", "quotaWeighted", "", "unknown"} {
+		if err := add("frontier", bad); err == nil {
+			t.Errorf("accepted invalid strategy %q", bad)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(after) != string(before) {
+			t.Errorf("invalid strategy %q modified existing config", bad)
+		}
+	}
+}
