@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ziuus/goroute/pkg/config"
@@ -136,5 +137,26 @@ func TestComboStrategyValidationThroughRoot(t *testing.T) {
 		if err != nil || string(after) != string(before) {
 			t.Errorf("invalid strategy %q modified existing config", bad)
 		}
+	}
+}
+
+func TestServeRejectsInvalidExpandedScalarWithoutValueEcho(t *testing.T) {
+	t.Setenv("FIXTURE_PORT", "seedx7")
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	const raw = "server:\n  port: $FIXTURE_PORT\n"
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal("write synthetic config")
+	}
+	cmd := NewServeCmd()
+	cmd.SetArgs([]string{"--config", path})
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("serve accepted invalid expanded port")
+	}
+	if strings.Contains(err.Error(), os.Getenv("FIXTURE_PORT")) {
+		t.Fatal("serve error exposed expanded environment value")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != raw {
+		t.Fatal("serve altered rejected config")
 	}
 }

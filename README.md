@@ -293,6 +293,18 @@ GoRoute includes built-in presets and auto-configured base URLs for **330+ AI pr
 
 Add these entries to the existing lists in `~/.goroute/config.yaml`. Replace the example URLs and models with those of two OpenAI-compatible services. Set `PRIMARY_KEY` and `BACKUP_KEY` in the gateway environment and restart GoRoute.
 
+Environment references (`$NAME` or `${NAME}`) are expanded at runtime in
+YAML scalar values only, after the file's structure is parsed. Quote credential
+and header references so quotes, colons or line breaks in the referenced
+value remain literal data. Environment values cannot add YAML fields,
+providers or targets; mapping key substitution (including through an alias)
+is rejected. Plain unquoted
+references in numeric or boolean fields (e.g. `port: $PORT`) must resolve
+to the intended scalar type. Configuration edits preserve valid string
+references instead of writing the expanded credential into the file.
+Invalid expanded configurations fail before server startup; error details
+that could include substituted values are suppressed.
+
 ```yaml
 providers:
   - id: primary
