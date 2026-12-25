@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://golang.org"><img src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=flat-square&logo=go" alt="Go Version" /></a>
+  <a href="https://golang.org"><img src="https://img.shields.io/badge/Go-1.27.2%2B-00ADD8?style=flat-square&logo=go" alt="Go Version" /></a>
   <a href="https://aur.archlinux.org/packages/goroute-bin"><img src="https://img.shields.io/aur/version/goroute-bin?color=1793d1&logo=arch-linux&logoColor=white&style=flat-square" alt="AUR Version" /></a>
   <a href="crates/goroute-fast"><img src="https://img.shields.io/badge/Engine-Go%20%2B%20Rust%20Fast-dea584?style=flat-square&logo=rust" alt="Engine" /></a>
   <a href="https://goroute-website.vercel.app"><img src="https://img.shields.io/badge/Website-Live%20on%20Vercel-e24b38?style=flat-square" alt="Website" /></a>
@@ -135,6 +135,9 @@ brew install ziuus/tap/goroute
 ```
 
 ### Option D: Go Toolchain
+
+For the current source checkout, the minimum Go toolchain is **1.27.2**, as declared in [go.mod](go.mod). Install that version or later from [go.dev/dl](https://go.dev/dl/) and check `go version`. Older Go installations with automatic toolchain selection enabled may download a newer toolchain; those configured with `GOTOOLCHAIN=local` cannot build a module requiring a newer Go version.
+
 ```bash
 go install github.com/ziuus/goroute/cmd/goroute@latest
 ```
@@ -340,7 +343,7 @@ Benchmarked on Linux x86_64 under 500 concurrent streaming requests:
 
 ## Contributing
 
-We welcome community contributions! Please review [CONTRIBUTING.md](CONTRIBUTING.md) for local environment setup, testing guidelines, and pull request conventions.
+We welcome community contributions! Please review [CONTRIBUTING.md](CONTRIBUTING.md) for local environment setup, testing guidelines, and pull request conventions. Source development requires the Go version specified in [go.mod](go.mod) (currently 1.27.2).
 
 ```bash
 # Clone repository
