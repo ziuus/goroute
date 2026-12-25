@@ -113,16 +113,77 @@ func load(path string, expand bool) (*Config, error) {
 		return nil, fmt.Errorf("read config file: %w", err)
 	}
 
-	if expand {
-		data = []byte(os.ExpandEnv(string(data)))
+	cfg := DefaultConfig()
+	if !expand {
+		if err := yaml.Unmarshal(data, cfg); err != nil {
+			return nil, fmt.Errorf("parse yaml: %w", err)
+		}
+		return cfg, nil
 	}
 
-	cfg := DefaultConfig()
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	// Parse the document structure before substituting environment values.
+	// A credential containing quotes or newlines must remain a scalar, not
+	// become YAML syntax, a new provider, or an unexpected endpoint.
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
 		return nil, fmt.Errorf("parse yaml: %w", err)
 	}
-
+	if err := expandConfigScalars(&document); err != nil {
+		return nil, err
+	}
+	if err := document.Decode(cfg); err != nil {
+		// yaml.TypeError can include the actual expanded scalar (e.g. a
+		// misplaced credential). Do not return it to CLI/server logs.
+		return nil, errors.New("invalid config value or type after scalar expansion (value details suppressed)")
+	}
 	return cfg, nil
+}
+
+// expandConfigScalars never reparses the document after inserting values.
+// Mapping keys are fixed configuration structure, not expansion targets.
+func expandConfigScalars(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key := node.Content[i]
+			if key.Kind == yaml.ScalarNode && os.ExpandEnv(key.Value) != key.Value {
+				return errors.New("environment substitution in YAML mapping keys is unsupported")
+			}
+			if err := expandConfigScalars(node.Content[i+1]); err != nil {
+				return err
+			}
+		}
+	case yaml.DocumentNode, yaml.SequenceNode:
+		for _, child := range node.Content {
+			if err := expandConfigScalars(child); err != nil {
+				return err
+			}
+		}
+	case yaml.ScalarNode:
+		expanded := os.ExpandEnv(node.Value)
+		if expanded == node.Value {
+			return nil
+		}
+		// For plain, unquoted references, retain the original supported
+		// numeric/bool scalar semantics (e.g. port: $PORT). Only inspect
+		// the tag of a standalone scalar; never replace node.Kind or its
+		// children with parsed environment content. Quoted values stay
+		// strings, including literal quotes/newlines.
+		if node.Tag == "!!str" && node.Style == 0 {
+			var scalar yaml.Node
+			if yaml.Unmarshal([]byte(expanded), &scalar) == nil && len(scalar.Content) == 1 {
+				value := scalar.Content[0]
+				if value.Kind == yaml.ScalarNode && value.Style == 0 && value.Value == expanded {
+					switch value.Tag {
+					case "!!int", "!!float", "!!bool", "!!timestamp":
+						node.Tag = value.Tag
+					}
+				}
+			}
+		}
+		node.Value = expanded
+	}
+	return nil
 }
 
 func (c *Config) Save(path string) error {
