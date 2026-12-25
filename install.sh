@@ -24,7 +24,8 @@ case "$ARCH" in
 esac
 
 case "$OS" in
-    linux|darwin) ;;
+    linux) OS="Linux" ;;
+    darwin) OS="Darwin" ;;
     *)
         echo "❌ Unsupported operating system: $OS"
         exit 1
@@ -46,7 +47,17 @@ fi
 
 if [ "$INSTALLED" = false ]; then
     echo "🌐 Downloading latest pre-compiled binary from GitHub Releases..."
-    LATEST_TAG=$(curl -s "https://api.github.com/repos/${REPO}/releases/latest" | grep -Po '"tag_name": "\K.*?(?=")' || echo "v0.1.0")
+    # GoReleaser names archives with a capitalized OS, including Darwin.
+    # Use portable sed instead of GNU-only grep -P (not available on macOS).
+    if ! RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest"); then
+        echo "❌ Could not resolve the latest GoRoute release."
+        exit 1
+    fi
+    LATEST_TAG=$(printf '%s\n' "$RELEASE_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    if [[ ! "$LATEST_TAG" =~ ^v[0-9][0-9A-Za-z._+-]*$ ]]; then
+        echo "❌ Latest release response did not contain a valid release tag."
+        exit 1
+    fi
     RELEASE_URL="https://github.com/${REPO}/releases/download/${LATEST_TAG}/goroute_${OS}_${ARCH}.tar.gz"
 
     TMP_DIR=$(mktemp -d)
