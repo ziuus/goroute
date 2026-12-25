@@ -108,18 +108,20 @@ func CreateTask(skill, input string) (*storage.A2ATask, error) {
 
 	// Auto-transition to working and completion for synchronous execution in background
 	taskCopy := *task
-	go executeTask(&taskCopy)
+	go executeTask(db, &taskCopy)
 
 	return task, nil
 }
 
-func executeTask(task *storage.A2ATask) {
-	db := storage.GetDB()
+// The worker must use the originating store, not a later global replacement.
+func executeTask(db *storage.DBStore, task *storage.A2ATask) {
 	if db == nil {
 		return
 	}
 	task.State = "working"
-	_ = db.UpsertA2ATask(task)
+	if err := db.UpsertA2ATask(task); err != nil {
+		return
+	}
 
 	time.Sleep(50 * time.Millisecond) // Simulate bounded processing
 	task.State = "completed"
