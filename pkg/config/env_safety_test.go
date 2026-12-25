@@ -109,3 +109,23 @@ func TestEmptyConfigPreservesDefaults(t *testing.T) {
 		t.Fatal("empty config defaults changed")
 	}
 }
+
+func TestEnvironmentAliasMappingKeyDoesNotChangeStructure(t *testing.T) {
+	t.Setenv("FIXTURE_FIELD", "port")
+	path := writeEnvFixture(t, "providers:\n  - id: &field $FIXTURE_FIELD\n    type: openai\nserver:\n  *field : 9999\n")
+	_, err := Load(path)
+	if err == nil || !strings.Contains(err.Error(), "mapping keys") {
+		t.Fatal("environment substitution through mapping key alias was not rejected")
+	}
+}
+
+func TestEnvironmentAliasValueRetainsSingleLiteralExpansion(t *testing.T) {
+	t.Setenv("FIXTURE_TOKEN", "synthetic-$LITERAL_FRAGMENT\nline")
+	t.Setenv("LITERAL_FRAGMENT", "must-not-expand-twice")
+	path := writeEnvFixture(t, "providers:\n  - id: fixture\n    api_key: &token \"$FIXTURE_TOKEN\"\n    headers:\n      x-fixture: *token\n")
+	cfg, err := Load(path)
+	if err != nil || len(cfg.Providers) != 1 ||
+		cfg.Providers[0].APIKey != os.Getenv("FIXTURE_TOKEN") || cfg.Providers[0].Headers["x-fixture"] != os.Getenv("FIXTURE_TOKEN") {
+		t.Fatal("anchored value did not preserve one literal expansion")
+	}
+}

@@ -297,7 +297,8 @@ Environment references (`$NAME` or `${NAME}`) are expanded at runtime in
 YAML scalar values only, after the file's structure is parsed. Quote credential
 and header references so quotes, colons or line breaks in the referenced
 value remain literal data. Environment values cannot add YAML fields,
-providers or targets; mapping key substitution is rejected. Plain unquoted
+providers or targets; mapping key substitution (including through an alias)
+is rejected. Plain unquoted
 references in numeric or boolean fields (e.g. `port: $PORT`) must resolve
 to the intended scalar type. Configuration edits preserve valid string
 references instead of writing the expanded credential into the file.

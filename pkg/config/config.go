@@ -128,9 +128,12 @@ func load(path string, expand bool) (*Config, error) {
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		return nil, fmt.Errorf("parse yaml: %w", err)
 	}
-	if err := expandConfigScalars(&document); err != nil {
+	// Validate all keys before mutating any scalar; a mapping key can be
+	// an alias to an anchor elsewhere in the document.
+	if err := validateConfigKeys(&document, make(map[*yaml.Node]bool)); err != nil {
 		return nil, err
 	}
+	expandConfigScalars(&document)
 	if err := document.Decode(cfg); err != nil {
 		// yaml.TypeError can include the actual expanded scalar (e.g. a
 		// misplaced credential). Do not return it to CLI/server logs.
@@ -139,30 +142,74 @@ func load(path string, expand bool) (*Config, error) {
 	return cfg, nil
 }
 
+// Mapping keys are fixed configuration structure, including aliases to
+// scalars or complex keys. Detect substitution syntax independent of the
+// current environment so a value cannot change after this check.
+func containsEnvironmentReference(node *yaml.Node, visited map[*yaml.Node]bool) bool {
+	if node == nil || visited[node] {
+		return false
+	}
+	visited[node] = true
+	if node.Kind == yaml.ScalarNode {
+		found := false
+		_ = os.Expand(node.Value, func(string) string {
+			found = true
+			return ""
+		})
+		if found {
+			return true
+		}
+	}
+	if containsEnvironmentReference(node.Alias, visited) {
+		return true
+	}
+	for _, child := range node.Content {
+		if containsEnvironmentReference(child, visited) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateConfigKeys(node *yaml.Node, visited map[*yaml.Node]bool) error {
+	if node == nil || visited[node] {
+		return nil
+	}
+	visited[node] = true
+	if node.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if containsEnvironmentReference(node.Content[i], make(map[*yaml.Node]bool)) {
+				return errors.New("environment substitution in YAML mapping keys is unsupported")
+			}
+		}
+	}
+	if err := validateConfigKeys(node.Alias, visited); err != nil {
+		return err
+	}
+	for _, child := range node.Content {
+		if err := validateConfigKeys(child, visited); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // expandConfigScalars never reparses the document after inserting values.
-// Mapping keys are fixed configuration structure, not expansion targets.
-func expandConfigScalars(node *yaml.Node) error {
+// Aliases refer to the already visited anchored scalar; don't expand twice.
+func expandConfigScalars(node *yaml.Node) {
 	switch node.Kind {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
-			key := node.Content[i]
-			if key.Kind == yaml.ScalarNode && os.ExpandEnv(key.Value) != key.Value {
-				return errors.New("environment substitution in YAML mapping keys is unsupported")
-			}
-			if err := expandConfigScalars(node.Content[i+1]); err != nil {
-				return err
-			}
+			expandConfigScalars(node.Content[i+1])
 		}
 	case yaml.DocumentNode, yaml.SequenceNode:
 		for _, child := range node.Content {
-			if err := expandConfigScalars(child); err != nil {
-				return err
-			}
+			expandConfigScalars(child)
 		}
 	case yaml.ScalarNode:
 		expanded := os.ExpandEnv(node.Value)
 		if expanded == node.Value {
-			return nil
+			return
 		}
 		// For plain, unquoted references, retain the original supported
 		// numeric/bool scalar semantics (e.g. port: $PORT). Only inspect
@@ -183,7 +230,6 @@ func expandConfigScalars(node *yaml.Node) error {
 		}
 		node.Value = expanded
 	}
-	return nil
 }
 
 func (c *Config) Save(path string) error {
