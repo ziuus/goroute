@@ -33,8 +33,11 @@ type CallLog struct {
 
 // DBStore wraps SQLite database operations for GoRoute.
 type DBStore struct {
-	db *sql.DB
-	mu sync.RWMutex
+	// Keep the initialized handle immutable, even after Close. database/sql
+	// returns a closed-database error to workers retaining this reference.
+	db     *sql.DB
+	mu     sync.RWMutex
+	closed bool // protected by mu
 }
 
 var (
@@ -764,11 +767,10 @@ func (s *DBStore) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	globalDB.CompareAndSwap(s, nil)
-	if s.db != nil {
+	if s.db != nil && !s.closed {
 		_, _ = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE);")
-		err := s.db.Close()
-		s.db = nil
-		return err
+		s.closed = true
+		return s.db.Close()
 	}
 	return nil
 }
