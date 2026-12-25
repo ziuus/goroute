@@ -15,6 +15,17 @@ Thank you for contributing to GoRoute! We welcome bug fixes, performance optimiz
 
 ## 2. Local Development Setup
 
+The required Go version for the current checkout is declared by the `go` directive in [go.mod](go.mod) (currently **1.27.2**). Install that version or later from [go.dev/dl](https://go.dev/dl/). The automatic toolchain selection introduced in Go 1.21 can download a newer version when configured to do so, so an older bootstrap installation is not evidence of compatibility with its compiler. If you have disabled automatic switching with `GOTOOLCHAIN=local`, upgrade the locally installed toolchain before building.
+
+Verify the selected compiler from the repository root:
+
+```bash
+go version
+go env GOTOOLCHAIN
+```
+
+The race detector used by `make test` also requires a supported platform and a working C compiler; see [Go's race detector requirements](https://go.dev/doc/articles/race_detector#Requirements). The production binary can still be built with `CGO_ENABLED=0`.
+
 ```bash
 # Clone the repository
 git clone https://github.com/ziuus/goroute.git
