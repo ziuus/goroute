@@ -33,19 +33,30 @@ case "$OS" in
 esac
 
 mkdir -p "$INSTALL_DIR"
+DESTINATION="${INSTALL_DIR}/${BINARY_NAME}"
+if [ -d "$DESTINATION" ]; then
+    echo "❌ Cannot install GoRoute: $DESTINATION is a directory." >&2
+    exit 1
+fi
 
-# Check if go is available for instant compilation or fetch latest GitHub release
-INSTALLED=false
+# Stage next to the destination so replacement only happens once a new binary
+# is ready, without changing any existing install after a failed upgrade.
+TMP_DIR=$(mktemp -d "${INSTALL_DIR}/.goroute-install.XXXXXX")
+trap 'rm -rf "$TMP_DIR"' EXIT
+STAGED_BINARY="${TMP_DIR}/${BINARY_NAME}"
+READY=false
 
 if command -v go >/dev/null 2>&1; then
     echo "📦 Go toolchain detected. Compiling latest GoRoute binary..."
-    GOBIN="$INSTALL_DIR" go install "github.com/${REPO}/cmd/goroute@latest" || true
-    if [ -x "${INSTALL_DIR}/${BINARY_NAME}" ]; then
-        INSTALLED=true
+    if GOBIN="$TMP_DIR" go install "github.com/${REPO}/cmd/goroute@latest" &&
+        [ -f "$STAGED_BINARY" ] && [ -x "$STAGED_BINARY" ] && [ ! -L "$STAGED_BINARY" ]; then
+        READY=true
+    else
+        rm -f "$STAGED_BINARY"
     fi
 fi
 
-if [ "$INSTALLED" = false ]; then
+if [ "$READY" = false ]; then
     echo "🌐 Downloading latest pre-compiled binary from GitHub Releases..."
     # GoReleaser names archives with a capitalized OS, including Darwin.
     # Use portable sed instead of GNU-only grep -P (not available on macOS).
@@ -60,21 +71,20 @@ if [ "$INSTALLED" = false ]; then
     fi
     RELEASE_URL="https://github.com/${REPO}/releases/download/${LATEST_TAG}/goroute_${OS}_${ARCH}.tar.gz"
 
-    TMP_DIR=$(mktemp -d)
-    trap 'rm -rf "$TMP_DIR"' EXIT
-
-    if curl -sL --fail "$RELEASE_URL" -o "${TMP_DIR}/goroute.tar.gz"; then
-        tar -xzf "${TMP_DIR}/goroute.tar.gz" -C "$TMP_DIR"
-        mv "${TMP_DIR}/${BINARY_NAME}" "${INSTALL_DIR}/${BINARY_NAME}"
-        chmod +x "${INSTALL_DIR}/${BINARY_NAME}"
-        INSTALLED=true
+    if curl -sL --fail "$RELEASE_URL" -o "${TMP_DIR}/goroute.tar.gz" &&
+        tar -xzf "${TMP_DIR}/goroute.tar.gz" -C "$TMP_DIR" &&
+        [ -f "$STAGED_BINARY" ] && [ ! -L "$STAGED_BINARY" ]; then
+        chmod +x "$STAGED_BINARY"
+        READY=true
     fi
 fi
 
-if [ "$INSTALLED" = false ]; then
-    echo "❌ Installation failed. Please ensure Go is installed or check https://github.com/${REPO}/releases"
+if [ "$READY" = false ]; then
+    echo "❌ Installation failed. Please ensure Go is installed or check https://github.com/${REPO}/releases" >&2
     exit 1
 fi
+
+mv -f "$STAGED_BINARY" "$DESTINATION"
 
 # Ensure install directory is in PATH
 if [[ ":$PATH:" != *":$INSTALL_DIR:"* ]]; then
