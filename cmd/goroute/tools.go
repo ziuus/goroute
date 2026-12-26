@@ -8,115 +8,11 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/ziuus/goroute/pkg/config"
 )
-
-func NewDoctorCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "doctor",
-		Short: "Run comprehensive diagnostic and health checks for GoRoute",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			fmt.Println("🩺 Running GoRoute Health & Usability Diagnostics...")
-			fmt.Println()
-
-			// 1. Check Gateway Daemon
-			fmt.Print(" [1/5] Gateway Server (127.0.0.1:8128): ")
-			resp, err := http.Get("http://127.0.0.1:8128/api/status")
-			if err != nil {
-				fmt.Println("❌ NOT RUNNING (Connection refused)")
-				fmt.Println("       Start with: 'goroute serve' or 'systemctl --user start goroute.service'")
-			} else {
-				defer resp.Body.Close()
-				var st map[string]interface{}
-				_ = json.NewDecoder(resp.Body).Decode(&st)
-				mem, _ := st["memory_mb"].(float64)
-				uptime, _ := st["uptime_seconds"].(float64)
-				fmt.Printf("✅ ACTIVE (Memory: %.1f MB, Uptime: %.0fs)\n", mem, uptime)
-			}
-
-			// 2. Check Config Integrity
-			fmt.Print(" [2/5] Configuration (~/.goroute/config.yaml): ")
-			home, _ := os.UserHomeDir()
-			cfgPath := filepath.Join(home, ".goroute", "config.yaml")
-			cfg, err := config.Load(cfgPath)
-			if err != nil {
-				fmt.Printf("⚠️  MISSING or Corrupt (%v)\n", err)
-			} else {
-				fmt.Printf("✅ OK (%d Providers, %d Combos configured)\n", len(cfg.Providers), len(cfg.Combos))
-			}
-
-			// 3. Check Universal Models Endpoint
-			fmt.Print(" [3/5] Universal OpenAI Endpoint (/v1/models): ")
-			mResp, err := http.Get("http://127.0.0.1:8128/v1/models")
-			if err != nil {
-				fmt.Println("❌ Unreachable")
-			} else {
-				defer mResp.Body.Close()
-				var ml struct {
-					Data []interface{} `json:"data"`
-				}
-				_ = json.NewDecoder(mResp.Body).Decode(&ml)
-				fmt.Printf("✅ OK (%d active models ready to route)\n", len(ml.Data))
-			}
-
-			// 4. Check Coding Agent Installations
-			fmt.Println(" [4/5] Agent Readiness on this machine:")
-			agents := []struct {
-				name string
-				bin  string
-				path string
-			}{
-				{"Claude Code", "claude", filepath.Join(home, ".claude", "settings.json")},
-				{"OpenCode", "opencode", filepath.Join(home, ".config", "opencode", "opencode.json")},
-				{"Codex CLI", "codex", filepath.Join(home, ".codex", "config.toml")},
-				{"Hermes Agent", "hermes", filepath.Join(home, ".hermes", "config.yaml")},
-				{"OpenClaw", "openclaw", filepath.Join(home, ".openclaw", "openclaw.json")},
-				{"Cursor / Cline", "cursor", ""},
-			}
-			for _, ag := range agents {
-				_, binErr := exec.LookPath(ag.bin)
-				binStatus := "not in PATH"
-				if binErr == nil {
-					binStatus = "installed"
-				}
-				confStatus := "not configured"
-				if ag.path == "" {
-					confStatus = "configured (universal)"
-				} else if _, err := os.Stat(ag.path); err == nil {
-					confStatus = "configured"
-				}
-				fmt.Printf("       • %-15s: %s, %s\n", ag.name, binStatus, confStatus)
-			}
-
-			// 5. Cooldowns & Resilience
-			fmt.Print(" [5/5] Resilience & Quarantine: ")
-			cResp, err := http.Get("http://127.0.0.1:8128/api/resilience/model-cooldowns")
-			if err != nil {
-				fmt.Println("⚠️  Status unavailable")
-			} else {
-				defer cResp.Body.Close()
-				var cd struct {
-					Count int `json:"count"`
-				}
-				_ = json.NewDecoder(cResp.Body).Decode(&cd)
-				if cd.Count == 0 {
-					fmt.Println("✅ All upstreams healthy (0 active cooldowns)")
-				} else {
-					fmt.Printf("⚠️  %d model targets temporarily in cooldown quarantine\n", cd.Count)
-				}
-			}
-
-			fmt.Println("\n🎉 Diagnostic complete. GoRoute is fully operational!")
-			return nil
-		},
-	}
-}
 
 func NewChatCmd() *cobra.Command {
 	var model string
