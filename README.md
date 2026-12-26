@@ -165,6 +165,16 @@ To enable 24/7 background autostart on system boot:
 goroute autostart enable
 ```
 
+Check the local gateway before configuring or debugging a coding agent:
+
+```bash
+goroute doctor
+# If the daemon was started with a different port or configuration file:
+goroute doctor --port 9000 --config /path/to/config.yaml
+```
+
+Diagnostics return a nonzero exit status when the gateway is unavailable, configuration is missing or invalid, or routing checks cannot succeed. The check lists advertised models and agent configuration file presence; it does not send a prompt or verify upstream model generation.
+
 ### 2. Connect Upstream Providers
 
 You can connect providers via the **Web Portal at `http://localhost:8128/`** or via the CLI:
